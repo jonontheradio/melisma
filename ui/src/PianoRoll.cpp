@@ -133,6 +133,21 @@ void PianoRoll::setPlayheadSeconds (double seconds)
     repaint (noteArea().withY (0).withHeight (getHeight()));
 }
 
+void PianoRoll::setTempoGrid (double bpm, int numerator, int denominator, double ppqAtTakeStart)
+{
+    const bool same = std::abs (bpm - tempoBpm) < 1e-9 && numerator == tempoNumerator && denominator == tempoDenominator
+                      && std::abs (ppqAtTakeStart - tempoPpqAtStart) < 1e-9;
+    if (same)
+    {
+        return;
+    }
+    tempoBpm = bpm;
+    tempoNumerator = std::max (1, numerator);
+    tempoDenominator = std::max (1, denominator);
+    tempoPpqAtStart = ppqAtTakeStart;
+    repaint();
+}
+
 void PianoRoll::setTool (Tool newTool)
 {
     tool = newTool;
@@ -379,6 +394,18 @@ void PianoRoll::paintGrid (juce::Graphics& g) const
         g.drawHorizontalLine (static_cast<int> (yBottom), area.getX(), area.getRight());
     }
 
+    if (tempoBpm > 0.0)
+    {
+        forEachBeatLine (
+            [&] (double t, bool isBar, long)
+            {
+                g.setColour (isBar ? theme::gridOctave : theme::gridLine);
+                const auto x = static_cast<float> (viewport.timeToX (t)) + area.getX();
+                g.drawVerticalLine (static_cast<int> (x), area.getY(), area.getBottom());
+            });
+        return;
+    }
+
     const double step = timeGridStep (viewport.pixelsPerSecond(), 80.0);
     g.setColour (theme::gridLine);
     const auto firstLine = static_cast<long> (std::ceil (viewport.startSeconds() / step));
@@ -387,6 +414,38 @@ void PianoRoll::paintGrid (juce::Graphics& g) const
         const double t = static_cast<double> (k) * step;
         const auto x = static_cast<float> (viewport.timeToX (t)) + area.getX();
         g.drawVerticalLine (static_cast<int> (x), area.getY(), area.getBottom());
+    }
+}
+
+void PianoRoll::forEachBeatLine (const std::function<void (double seconds, bool isBar, long barNumber)>& draw) const
+{
+    // Host timeline: ppq = quarter notes. The take starts at tempoPpqAtStart.
+    const double secondsPerQuarter = 60.0 / tempoBpm;
+    const double beatQuarters = 4.0 / static_cast<double> (tempoDenominator);
+    const double barQuarters = beatQuarters * static_cast<double> (tempoNumerator);
+    const double beatPixels = beatQuarters * secondsPerQuarter * viewport.pixelsPerSecond();
+
+    // Thin out lines when zoomed out: beats, then every 1, 2, 4... bars.
+    double stepQuarters = beatQuarters;
+    if (beatPixels < 14.0)
+    {
+        stepQuarters = barQuarters;
+        while (stepQuarters / barQuarters < 1024.0
+               && stepQuarters * secondsPerQuarter * viewport.pixelsPerSecond() < 60.0)
+        {
+            stepQuarters *= 2.0;
+        }
+    }
+
+    const auto toPpq = [this, secondsPerQuarter] (double t) { return tempoPpqAtStart + t / secondsPerQuarter; };
+    const auto first = static_cast<long> (std::ceil (toPpq (viewport.startSeconds()) / stepQuarters));
+    const auto last = static_cast<long> (std::floor (toPpq (viewport.endSeconds()) / stepQuarters));
+    for (auto k = first; k <= last; ++k)
+    {
+        const double ppq = static_cast<double> (k) * stepQuarters;
+        const double barPosition = ppq / barQuarters;
+        const bool isBar = std::abs (barPosition - std::round (barPosition)) < 1e-6;
+        draw ((ppq - tempoPpqAtStart) * secondsPerQuarter, isBar, std::lround (std::floor (barPosition + 1e-9)) + 1);
     }
 }
 
@@ -555,10 +614,26 @@ void PianoRoll::paintRuler (juce::Graphics& g) const
 
     const juce::Graphics::ScopedSaveState state (g);
     g.reduceClipRegion (ruler);
-    const double step = timeGridStep (viewport.pixelsPerSecond(), 80.0);
     g.setFont (juce::FontOptions (10.0f));
+    if (tempoBpm > 0.0)
+    {
+        forEachBeatLine (
+            [&] (double t, bool isBar, long bar)
+            {
+                const auto x = static_cast<int> (viewport.timeToX (t)) + area.getX();
+                g.setColour (theme::textDim);
+                g.drawVerticalLine (x, static_cast<float> (rulerHeight - (isBar ? 8 : 4)),
+                                    static_cast<float> (rulerHeight));
+                if (isBar)
+                {
+                    g.setColour (theme::text);
+                    g.drawText (juce::String (bar), x + 3, 2, 50, rulerHeight - 6, juce::Justification::left);
+                }
+            });
+    }
+    const double step = timeGridStep (viewport.pixelsPerSecond(), 80.0);
     const auto firstLine = static_cast<long> (std::ceil (viewport.startSeconds() / step));
-    for (auto k = firstLine; static_cast<double> (k) * step <= viewport.endSeconds(); ++k)
+    for (auto k = firstLine; tempoBpm <= 0.0 && static_cast<double> (k) * step <= viewport.endSeconds(); ++k)
     {
         const double t = static_cast<double> (k) * step;
         const auto x = static_cast<int> (viewport.timeToX (t)) + area.getX();

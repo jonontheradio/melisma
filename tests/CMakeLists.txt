@@ -26,12 +26,14 @@ add_executable(melisma_tests
     core/analysis/VoicingTests.cpp
     core/analysis/YinTests.cpp
     core/audio/MonoAudioTests.cpp
+    core/capture/CaptureBufferTests.cpp
     core/dsp/FftTests.cpp
     core/editor/CorrectionTests.cpp
     core/editor/EditHistoryTests.cpp
     core/editor/SelectionTests.cpp
     core/editor/ViewportTests.cpp
     core/model/SplitJoinTests.cpp
+    core/model/TakeSerializerTests.cpp
     core/model/TakeTests.cpp
     core/music/ScaleTests.cpp
     core/synthesis/RenderJobTests.cpp
