@@ -16,11 +16,17 @@ struct NoteChange
     model::NoteEdits after;
 };
 
-/** A user action (e.g. "Move pitch" on 3 notes), undoable as one step. */
+/** A user action (e.g. "Move pitch" on 3 notes), undoable as one step.
+    Edits of existing notes are stored as `changes`; structural actions
+    (split, join) store the whole note list before and after instead. */
 struct EditCommand
 {
     std::string name;
     std::vector<NoteChange> changes;
+    // The {} initialisers keep -Wmissing-field-initializers quiet for brace-initialised commands.
+    std::vector<model::Note>
+        notesBefore{}; // NOLINT(readability-redundant-member-init): non-empty for structural commands
+    std::vector<model::Note> notesAfter{}; // NOLINT(readability-redundant-member-init)
 
     bool empty() const;
 };

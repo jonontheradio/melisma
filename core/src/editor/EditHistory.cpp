@@ -9,6 +9,11 @@ namespace
 {
 void applyEdits (model::Take& take, const EditCommand& command, bool useAfter)
 {
+    if (!command.notesBefore.empty() || !command.notesAfter.empty())
+    {
+        take.restoreNotes (useAfter ? command.notesAfter : command.notesBefore);
+        return;
+    }
     for (const auto& change : command.changes)
     {
         if (auto* note = take.findNote (change.id))
@@ -21,6 +26,10 @@ void applyEdits (model::Take& take, const EditCommand& command, bool useAfter)
 
 bool EditCommand::empty() const
 {
+    if (!notesBefore.empty() || !notesAfter.empty())
+    {
+        return notesBefore == notesAfter;
+    }
     return std::ranges::all_of (changes, [] (const NoteChange& c) { return c.before == c.after; });
 }
 

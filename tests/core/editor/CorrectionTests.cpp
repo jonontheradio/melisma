@@ -1,0 +1,165 @@
+#include "TestSignals.h"
+
+#include <melisma/core/Pitch.h>
+#include <melisma/core/analysis/Analysis.h>
+#include <melisma/core/editor/Correction.h>
+#include <melisma/core/editor/Snapping.h>
+#include <melisma/core/synthesis/Renderer.h>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+#include <numbers>
+#include <vector>
+
+using Catch::Approx;
+using namespace melisma;
+namespace ts = melisma::testsignals;
+
+namespace
+{
+model::Take detunedTake()
+{
+    model::Take take;
+    std::vector<model::Note> notes;
+    const std::vector<double> pitches{60.3, 61.6, 64.45, 66.8};
+    for (std::size_t i = 0; i < pitches.size(); ++i)
+    {
+        model::Note n;
+        n.startSeconds = static_cast<double> (i);
+        n.endSeconds = static_cast<double> (i) + 0.5;
+        n.detectedMidi = pitches[i];
+        notes.push_back (n);
+    }
+    take.setNotes (notes);
+    return take;
+}
+
+std::vector<model::NoteId> allIds (const model::Take& take)
+{
+    std::vector<model::NoteId> ids;
+    for (const auto& n : take.notes())
+    {
+        ids.push_back (n.id);
+    }
+    return ids;
+}
+} // namespace
+
+TEST_CASE ("Scale snapping when dragging", "[core][editor][snap]")
+{
+    using editor::PitchSnap;
+    music::Tuning cMajor;
+    cMajor.scale = {0, music::ScaleType::major};
+    CHECK (editor::snappedPitchOffsetCents (60.0, 60.9, PitchSnap::scale, cMajor) == Approx (0.0));   // nearer C than D
+    CHECK (editor::snappedPitchOffsetCents (60.0, 61.7, PitchSnap::scale, cMajor) == Approx (200.0)); // -> D
+    CHECK (editor::snappedPitchOffsetCents (60.0, 61.2, PitchSnap::semitone, cMajor)
+           == Approx (100.0)); // chromatic grid
+
+    music::Tuning a432;
+    a432.referenceHz = 432.0;
+    CHECK (editor::snappedPitchOffsetCents (69.0, 69.0, PitchSnap::semitone, a432) == Approx (-31.77).margin (0.01));
+}
+
+TEST_CASE ("Correction macro moves notes towards the scale", "[core][editor][correction]")
+{
+    auto take = detunedTake();
+    editor::CorrectionSettings full;
+    full.pitchCentre = 1.0;
+    const auto command = editor::applyCorrection (take, allIds (take), full);
+    CHECK (command.changes.size() == 4);
+    for (const auto& n : take.notes())
+    {
+        CHECK (n.targetMidi() == Approx (std::round (n.detectedMidi)));
+    }
+
+    editor::CorrectionSettings half;
+    half.pitchCentre = 0.5;
+    editor::applyCorrection (take, allIds (take), half);
+    editor::applyCorrection (take, allIds (take), half); // absolute, not cumulative
+    CHECK (take.notes()[0].targetMidi() == Approx (60.15));
+    CHECK (take.notes()[1].targetMidi() == Approx (61.8));
+
+    editor::CorrectionSettings inScale;
+    inScale.pitchCentre = 1.0;
+    inScale.tuning.scale = {0, music::ScaleType::major};
+    editor::applyCorrection (take, allIds (take), inScale);
+    CHECK (take.notes()[1].targetMidi() == Approx (62.0)); // 61.6 -> D, not C#
+    CHECK (take.notes()[3].targetMidi() == Approx (67.0)); // 66.8 -> G, not F#
+}
+
+TEST_CASE ("Correction can be undone in one step", "[core][editor][correction]")
+{
+    auto take = detunedTake();
+    editor::EditHistory history;
+    editor::CorrectionSettings s;
+    s.pitchCentre = 1.0;
+    s.drift = 1.0;
+    history.push (editor::applyCorrection (take, allIds (take), s));
+    CHECK_FALSE (take.isUnedited());
+    history.undo (take);
+    CHECK (take.isUnedited());
+}
+
+TEST_CASE ("Drift correction flattens slow drift but keeps vibrato", "[core][editor][correction][synthesis]")
+{
+    // A note that slides 60 cents up over 1.2 s, with a 5.5 Hz vibrato of +-35 cents.
+    const double base = pitch::midiToHz (60.0);
+    ts::VowelSettings voice;
+    voice.vibratoRateHz = 5.5;
+    voice.vibratoDepthCents = 35.0;
+    auto s = ts::silence (0.15);
+    auto note = ts::vowelWithPitchCurve (
+        voice, [base] (double t) { return base * pitch::centsToRatio (-30.0 + 50.0 * t); }, 1.2);
+    ts::applyFades (note, 0.02);
+    s.append (note);
+    s.append (ts::silence (0.15));
+
+    auto take = analysis::analyseTake ({s.samples, s.sampleRate});
+    REQUIRE (take.has_value());
+    REQUIRE (take->notes().size() == 1);
+
+    editor::CorrectionSettings settings;
+    settings.drift = 1.0;
+    editor::applyCorrection (*take, allIds (*take), settings);
+    const auto out = synthesis::renderTake (*take);
+
+    // Measure the slow trend (0.3 s averages) and the vibrato depth in the output.
+    const auto measure = [] (const audio::MonoAudio& a)
+    {
+        const auto track = analysis::detectPitchYin (a);
+        const auto meanMidi = [&track] (double from, double to)
+        {
+            double sum = 0.0;
+            int n = 0;
+            for (const auto& f : track.frames)
+            {
+                if (f.timeSeconds >= from && f.timeSeconds < to && f.hasPitch())
+                {
+                    sum += pitch::hzToMidi (f.f0Hz);
+                    ++n;
+                }
+            }
+            return n > 0 ? sum / n : 0.0;
+        };
+        double peak = 0.0;
+        const double centre = meanMidi (0.55, 0.95);
+        for (const auto& f : track.frames)
+        {
+            if (f.timeSeconds >= 0.55 && f.timeSeconds < 0.95 && f.hasPitch())
+            {
+                peak = std::max (peak, std::abs (pitch::hzToMidi (f.f0Hz) - centre));
+            }
+        }
+        return std::pair{100.0 * (meanMidi (1.0, 1.25) - meanMidi (0.25, 0.5)), 100.0 * peak};
+    };
+
+    const auto [driftBefore, vibratoBefore] = measure ({s.samples, s.sampleRate});
+    const auto [driftAfter, vibratoAfter] = measure (out);
+    INFO ("drift " << driftBefore << " -> " << driftAfter << " cents, vibrato " << vibratoBefore << " -> "
+                   << vibratoAfter);
+    CHECK (driftBefore > 30.0);
+    CHECK (std::abs (driftAfter) < 0.3 * driftBefore);
+    CHECK (vibratoAfter > 0.7 * vibratoBefore);
+}

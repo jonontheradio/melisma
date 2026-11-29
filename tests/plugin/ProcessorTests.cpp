@@ -1,6 +1,7 @@
 // End-to-end tests of the plugin's processor: file loading, background
 // analysis and rendering, playback, and the real-time rule that the audio
 // thread never allocates.
+#include "PianoRoll.h"
 #include "PluginProcessor.h"
 #include "TestSignals.h"
 
@@ -214,4 +215,62 @@ TEST_CASE ("Plugin: the audio thread never allocates", "[plugin][realtime]")
     processSome (200); // playing the render
 
     CHECK (allocations.load() == 0);
+}
+
+TEST_CASE ("Plugin: the editor builds, shows a take and its inspector", "[plugin][editor]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    const auto file =
+        writeTestFile (ts::legatoMelody ({{57.0, 0.5}, {60.0, 0.4}, {64.0, 0.5}, {62.0, 0.4}, {60.0, 0.6}}));
+
+    MelismaProcessor p;
+    p.prepareToPlay (44100.0, 512);
+    REQUIRE (p.loadFile (file).isEmpty());
+    REQUIRE (waitFor ([&p] { return p.pollAnalysis(); }));
+
+    const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    REQUIRE (editor != nullptr);
+    editor->setSize (1400, 760);
+
+    // Find the piano roll and drive it like a user would.
+    melisma::ui::PianoRoll* roll = nullptr;
+    for (auto* child : editor->getChildren())
+    {
+        if (auto* r = dynamic_cast<melisma::ui::PianoRoll*> (child))
+        {
+            roll = r;
+        }
+    }
+    REQUIRE (roll != nullptr);
+    roll->setTake (p.currentTake());
+    REQUIRE (p.currentTake()->notes().size() == 5);
+
+    melisma::music::Tuning tuning;
+    tuning.scale = {0, melisma::music::ScaleType::major};
+    roll->setTuning (tuning);
+    roll->selection().selectOnly (p.currentTake()->notes()[2].id);
+    roll->editSelection ("test",
+                         [] (melisma::model::Note& n)
+                         {
+                             n.edits.pitchOffsetCents = 100.0;
+                             n.edits.gainDb = -3.0;
+                         });
+    CHECK (roll->history().canUndo());
+    CHECK (p.isRendering()); // the edit started a background render
+
+    if (const auto dir = juce::SystemStats::getEnvironmentVariable ("MELISMA_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+    {
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const juce::File out (juce::File (dir).getChildFile ("editor.png"));
+        out.deleteFile();
+        juce::FileOutputStream stream (out);
+        juce::PNGImageFormat().writeImageToStream (image, stream);
+    }
+    REQUIRE (waitFor (
+        [&p]
+        {
+            p.pollRender();
+            return !p.isRendering();
+        }));
+    file.deleteFile();
 }

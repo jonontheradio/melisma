@@ -4,6 +4,8 @@
 #include "Theme.h"
 
 #include <melisma/core/Version.h>
+#include <melisma/core/editor/Correction.h>
+#include <melisma/core/music/Scale.h>
 
 #include <algorithm>
 
@@ -26,6 +28,64 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
         addAndMakeVisible (c);
     }
     addChildComponent (progressBar);
+    addAndMakeVisible (inspector);
+    for (auto* c : std::initializer_list<juce::Component*>{&toolBox, &rootBox, &scaleBox, &detectKeyButton,
+                                                           &referenceSlider, &correctPitchSlider, &correctDriftSlider,
+                                                           &correctButton, &referenceLabel, &pitchLabel, &driftLabel})
+    {
+        addAndMakeVisible (c);
+    }
+
+    for (int t = 0; t < 7; ++t)
+    {
+        toolBox.addItem (juce::String (t + 1) + "  " + ui::PianoRoll::toolName (static_cast<ui::PianoRoll::Tool> (t)),
+                         t + 1);
+    }
+    toolBox.setSelectedId (1, juce::dontSendNotification);
+    toolBox.onChange = [this] { pianoRoll.setTool (static_cast<ui::PianoRoll::Tool> (toolBox.getSelectedId() - 1)); };
+
+    for (int pc = 0; pc < 12; ++pc)
+    {
+        rootBox.addItem (juce::String (music::pitchClassName (pc)), pc + 1);
+    }
+    rootBox.setSelectedId (1, juce::dontSendNotification);
+    for (const auto& [type, name] : music::scaleTypes())
+    {
+        if (type != music::ScaleType::custom)
+        {
+            scaleBox.addItem (juce::String (name), static_cast<int> (type) + 1);
+        }
+    }
+    scaleBox.setSelectedId (static_cast<int> (music::ScaleType::chromatic) + 1, juce::dontSendNotification);
+    rootBox.onChange = [this] { updateTuning(); };
+    scaleBox.onChange = [this] { updateTuning(); };
+    detectKeyButton.setTooltip ("Guess the key from the notes");
+    detectKeyButton.onClick = [this] { detectKey(); };
+
+    referenceSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    referenceSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 20);
+    referenceSlider.setRange (415.0, 466.0, 0.1);
+    referenceSlider.setValue (440.0, juce::dontSendNotification);
+    referenceSlider.setTextValueSuffix (" Hz");
+    referenceSlider.setDoubleClickReturnValue (true, 440.0);
+    referenceSlider.onValueChange = [this] { updateTuning(); };
+
+    for (auto* s : {&correctPitchSlider, &correctDriftSlider})
+    {
+        s->setSliderStyle (juce::Slider::LinearHorizontal);
+        s->setTextBoxStyle (juce::Slider::TextBoxRight, false, 48, 20);
+        s->setRange (0.0, 100.0, 1.0);
+        s->setTextValueSuffix (" %");
+    }
+    correctPitchSlider.setValue (100.0, juce::dontSendNotification);
+    correctDriftSlider.setValue (0.0, juce::dontSendNotification);
+    correctButton.setTooltip ("Move the selected notes (or all) towards the scale and flatten their drift");
+    correctButton.onClick = [this] { applyCorrection(); };
+    for (auto* l : {&referenceLabel, &pitchLabel, &driftLabel})
+    {
+        l->setColour (juce::Label::textColourId, ui::theme::textDim);
+        l->setJustificationType (juce::Justification::centredRight);
+    }
 
     openButton.onClick = [this] { chooseFile(); };
     playButton.onClick = [this] { togglePlay(); };
@@ -40,9 +100,23 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
 
     snapBox.addItem ("Snap: semitone", 1);
     snapBox.addItem ("Snap: free", 2);
+    snapBox.addItem ("Snap: scale", 3);
     snapBox.setSelectedId (1, juce::dontSendNotification);
     snapBox.onChange = [this]
-    { pianoRoll.setPitchSnap (snapBox.getSelectedId() == 1 ? editor::PitchSnap::semitone : editor::PitchSnap::free); };
+    {
+        switch (snapBox.getSelectedId())
+        {
+            case 2:
+                pianoRoll.setPitchSnap (editor::PitchSnap::free);
+                break;
+            case 3:
+                pianoRoll.setPitchSnap (editor::PitchSnap::scale);
+                break;
+            default:
+                pianoRoll.setPitchSnap (editor::PitchSnap::semitone);
+                break;
+        }
+    };
 
     status.setColour (juce::Label::textColourId, ui::theme::textDim);
     status.setText (juce::String ("Melisma v") + juce::String (std::string (libraryVersionString())),
@@ -51,7 +125,13 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     pianoRoll.onEdit = [this]
     {
         updateButtons();
+        inspector.refresh();
         melismaProcessor.notifyEdited();
+    };
+    pianoRoll.onSelectionChanged = [this]
+    {
+        inspector.refresh();
+        toolBox.setSelectedId (static_cast<int> (pianoRoll.getTool()) + 1, juce::dontSendNotification);
     };
     pianoRoll.onSeek = [this] (double seconds)
     { melismaProcessor.seek (melismaProcessor.sourceToOutputSeconds (seconds)); };
@@ -62,8 +142,8 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     }
 
     setResizable (true, true);
-    setResizeLimits (1000, 400, 3200, 2000);
-    setSize (1100, 640);
+    setResizeLimits (1100, 500, 3200, 2000);
+    setSize (1280, 720);
     updateButtons();
     startTimerHz (30);
 }
@@ -102,6 +182,26 @@ void MelismaEditor::resized()
     bar.removeFromLeft (12);
     progressBar.setBounds (bar.removeFromRight (180));
     status.setBounds (bar);
+    auto row2 = area.removeFromTop (36).reduced (8, 5);
+    toolBox.setBounds (row2.removeFromLeft (150));
+    row2.removeFromLeft (16);
+    rootBox.setBounds (row2.removeFromLeft (64));
+    row2.removeFromLeft (4);
+    scaleBox.setBounds (row2.removeFromLeft (140));
+    row2.removeFromLeft (4);
+    detectKeyButton.setBounds (row2.removeFromLeft (60));
+    row2.removeFromLeft (12);
+    referenceLabel.setBounds (row2.removeFromLeft (28));
+    referenceSlider.setBounds (row2.removeFromLeft (170));
+    row2.removeFromLeft (16);
+    correctButton.setBounds (row2.removeFromRight (80));
+    row2.removeFromRight (8);
+    correctDriftSlider.setBounds (row2.removeFromRight (150));
+    driftLabel.setBounds (row2.removeFromRight (40));
+    correctPitchSlider.setBounds (row2.removeFromRight (150));
+    pitchLabel.setBounds (row2.removeFromRight (44));
+
+    inspector.setBounds (area.removeFromRight (260));
     pianoRoll.setBounds (area);
 }
 
@@ -198,6 +298,49 @@ void MelismaEditor::exportWav()
     // NOLINTEND(bugprone-signed-bitwise)
 }
 
+void MelismaEditor::updateTuning()
+{
+    music::Tuning tuning;
+    tuning.referenceHz = referenceSlider.getValue();
+    tuning.scale.root = rootBox.getSelectedId() - 1;
+    tuning.scale.type = static_cast<music::ScaleType> (scaleBox.getSelectedId() - 1);
+    pianoRoll.setTuning (tuning);
+}
+
+void MelismaEditor::detectKey()
+{
+    if (const auto* take = melismaProcessor.currentTake(); take != nullptr && !take->notes().empty())
+    {
+        const auto key = music::detectKey (*take, referenceSlider.getValue());
+        rootBox.setSelectedId (key.root + 1, juce::dontSendNotification);
+        scaleBox.setSelectedId (static_cast<int> (key.type) + 1, juce::dontSendNotification);
+        updateTuning();
+        status.setText ("Key: " + juce::String (key.name()), juce::dontSendNotification);
+    }
+}
+
+void MelismaEditor::applyCorrection()
+{
+    auto* take = melismaProcessor.currentTake();
+    if (take == nullptr)
+    {
+        return;
+    }
+    auto ids = pianoRoll.selection().toVector();
+    if (ids.empty())
+    {
+        for (const auto& n : take->notes())
+        {
+            ids.push_back (n.id);
+        }
+    }
+    editor::CorrectionSettings settings;
+    settings.pitchCentre = correctPitchSlider.getValue() / 100.0;
+    settings.drift = correctDriftSlider.getValue() / 100.0;
+    settings.tuning = pianoRoll.getTuning();
+    pianoRoll.pushCommand (editor::applyCorrection (*take, ids, settings));
+}
+
 void MelismaEditor::togglePlay()
 {
     melismaProcessor.setPlaying (!melismaProcessor.isPlaying());
@@ -219,6 +362,7 @@ void MelismaEditor::timerCallback()
     {
         auto* take = melismaProcessor.currentTake();
         pianoRoll.setTake (take);
+        inspector.refresh();
         status.setText (melismaProcessor.loadedFileName() + "  -  " + juce::String (take->notes().size()) + " notes",
                         juce::dontSendNotification);
         updateButtons();

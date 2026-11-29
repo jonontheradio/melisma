@@ -200,6 +200,31 @@ double centrePitch (const PitchTrack& track, const std::vector<double>& midi, st
 }
 } // namespace
 
+double noteCentreMidi (const PitchTrack& track, double startSeconds, double endSeconds)
+{
+    std::vector<std::pair<double, double>> pitched; // (midi, rms)
+    for (const auto& f : track.frames)
+    {
+        if (f.timeSeconds >= startSeconds && f.timeSeconds < endSeconds && f.hasPitch())
+        {
+            pitched.emplace_back (pitch::hzToMidi (f.f0Hz), f.rms);
+        }
+    }
+    if (pitched.empty())
+    {
+        return 0.0;
+    }
+    const std::size_t trim = pitched.size() >= 5 ? pitched.size() / 5 : 0;
+    double weighted = 0.0;
+    double weights = 0.0;
+    for (std::size_t i = trim; i < pitched.size() - trim; ++i)
+    {
+        weighted += pitched[i].second * pitched[i].first;
+        weights += pitched[i].second;
+    }
+    return weights > 0.0 ? weighted / weights : pitched[pitched.size() / 2].first;
+}
+
 double SegmentationSettings::splitSemitones() const
 {
     const double s = std::clamp (sensitivity, 0.0, 1.0);

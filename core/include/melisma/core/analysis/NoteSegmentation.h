@@ -32,6 +32,12 @@ struct SegmentationSettings
     which separates repeated notes of the same pitch.
 
     Returned notes are sorted, do not overlap and have id 0 (Take assigns ids). */
+/** Energy-weighted centre pitch (fractional MIDI) of the pitched frames in
+    [startSeconds, endSeconds), ignoring the outer 20% on each side, which
+    hold the transitions. Returns 0 if no frame there has a pitch. Used when
+    notes are split or joined by hand. */
+double noteCentreMidi (const PitchTrack& track, double startSeconds, double endSeconds);
+
 std::vector<model::Note> segmentNotes (const PitchTrack& track, const std::vector<FrameClass>& classes,
                                        const SegmentationSettings& settings = {},
                                        const std::vector<double>& onsetTimes = {});

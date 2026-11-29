@@ -4,6 +4,7 @@
 # plugin/CMakeLists.txt) so they share its JUCE configuration and get the
 # project's strict warnings.
 set(MELISMA_UI_SOURCES
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/Inspector.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/NoteEnvelopes.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/PianoRoll.cpp"
     CACHE INTERNAL "Melisma UI sources")

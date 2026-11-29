@@ -9,6 +9,7 @@ inline const juce::Colour panel{0xff1d2027};
 inline const juce::Colour gridLine{0xff262a33};
 inline const juce::Colour gridOctave{0xff343a46};
 inline const juce::Colour blackKeyRow{0xff191c22};
+inline const juce::Colour outOfScaleRow{0xff111317};
 inline const juce::Colour text{0xffd8dce4};
 inline const juce::Colour textDim{0xff7c8494};
 inline const juce::Colour whiteKey{0xffe9ecf1};
