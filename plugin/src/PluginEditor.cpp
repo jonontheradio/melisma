@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 
+#include "AudioFileWriter.h"
 #include "Theme.h"
 
 #include <melisma/core/Version.h>
@@ -18,8 +19,9 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     , melismaProcessor (p)
 {
     addAndMakeVisible (pianoRoll);
-    for (auto* c : std::initializer_list<juce::Component*>{&openButton, &playButton, &loopButton, &snapBox, &undoButton,
-                                                           &redoButton, &fitButton, &status})
+    for (auto* c :
+         std::initializer_list<juce::Component*>{&openButton, &playButton, &loopButton, &originalButton, &snapBox,
+                                                 &undoButton, &redoButton, &fitButton, &exportButton, &status})
     {
         addAndMakeVisible (c);
     }
@@ -29,9 +31,12 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     playButton.onClick = [this] { togglePlay(); };
     loopButton.setToggleState (melismaProcessor.isLooping(), juce::dontSendNotification);
     loopButton.onClick = [this] { melismaProcessor.setLooping (loopButton.getToggleState()); };
+    originalButton.setTooltip ("Play the original audio instead of the edited one (A/B)");
+    originalButton.onClick = [this] { melismaProcessor.setBypassEdits (originalButton.getToggleState()); };
     undoButton.onClick = [this] { pianoRoll.undo(); };
     redoButton.onClick = [this] { pianoRoll.redo(); };
     fitButton.onClick = [this] { pianoRoll.fitToContent(); };
+    exportButton.onClick = [this] { exportWav(); };
 
     snapBox.addItem ("Snap: semitone", 1);
     snapBox.addItem ("Snap: free", 2);
@@ -43,8 +48,13 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     status.setText (juce::String ("Melisma v") + juce::String (std::string (libraryVersionString())),
                     juce::dontSendNotification);
 
-    pianoRoll.onEdit = [this] { updateButtons(); };
-    pianoRoll.onSeek = [this] (double seconds) { melismaProcessor.seek (seconds); };
+    pianoRoll.onEdit = [this]
+    {
+        updateButtons();
+        melismaProcessor.notifyEdited();
+    };
+    pianoRoll.onSeek = [this] (double seconds)
+    { melismaProcessor.seek (melismaProcessor.sourceToOutputSeconds (seconds)); };
     pianoRoll.setTake (melismaProcessor.currentTake());
     if (melismaProcessor.currentTake() != nullptr)
     {
@@ -52,7 +62,7 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     }
 
     setResizable (true, true);
-    setResizeLimits (640, 360, 3200, 2000);
+    setResizeLimits (1000, 400, 3200, 2000);
     setSize (1100, 640);
     updateButtons();
     startTimerHz (30);
@@ -77,6 +87,8 @@ void MelismaEditor::resized()
     playButton.setBounds (bar.removeFromLeft (64));
     bar.removeFromLeft (6);
     loopButton.setBounds (bar.removeFromLeft (64));
+    bar.removeFromLeft (4);
+    originalButton.setBounds (bar.removeFromLeft (84));
     bar.removeFromLeft (12);
     snapBox.setBounds (bar.removeFromLeft (150));
     bar.removeFromLeft (12);
@@ -85,6 +97,8 @@ void MelismaEditor::resized()
     redoButton.setBounds (bar.removeFromLeft (56));
     bar.removeFromLeft (12);
     fitButton.setBounds (bar.removeFromLeft (48));
+    bar.removeFromLeft (4);
+    exportButton.setBounds (bar.removeFromLeft (72));
     bar.removeFromLeft (12);
     progressBar.setBounds (bar.removeFromRight (180));
     status.setBounds (bar);
@@ -122,6 +136,8 @@ void MelismaEditor::filesDropped (const juce::StringArray& files, int, int)
 void MelismaEditor::chooseFile()
 {
     chooser = std::make_unique<juce::FileChooser> ("Open audio", juce::File{}, "*.wav;*.aif;*.aiff;*.flac");
+    // JUCE's chooser flags are an int bitmask.
+    // NOLINTBEGIN(bugprone-signed-bitwise)
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
                           {
@@ -130,6 +146,7 @@ void MelismaEditor::chooseFile()
                                   openFile (fc.getResult());
                               }
                           });
+    // NOLINTEND(bugprone-signed-bitwise)
 }
 
 void MelismaEditor::openFile (const juce::File& file)
@@ -143,6 +160,42 @@ void MelismaEditor::openFile (const juce::File& file)
     }
     status.setText ("Analysing " + file.getFileName() + "...", juce::dontSendNotification);
     updateButtons();
+}
+
+void MelismaEditor::exportWav()
+{
+    if (melismaProcessor.isRendering())
+    {
+        status.setText ("Still rendering the last edit, try again in a moment", juce::dontSendNotification);
+        return;
+    }
+    const auto render = melismaProcessor.currentRender();
+    if (render == nullptr || melismaProcessor.currentTake() == nullptr)
+    {
+        status.setText ("Nothing to export yet", juce::dontSendNotification);
+        return;
+    }
+    const auto suggested =
+        juce::File::getSpecialLocation (juce::File::userMusicDirectory)
+            .getChildFile (juce::File (melismaProcessor.loadedFileName()).getFileNameWithoutExtension()
+                           + " (Melisma).wav");
+    chooser = std::make_unique<juce::FileChooser> ("Export edited audio", suggested, "*.wav");
+    // JUCE's chooser flags are an int bitmask.
+    // NOLINTBEGIN(bugprone-signed-bitwise)
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this, render] (const juce::FileChooser& fc)
+                          {
+                              const auto file = fc.getResult();
+                              if (file == juce::File{})
+                              {
+                                  return;
+                              }
+                              const auto error = adapters::writeWavFile (*render, file.withFileExtension (".wav"), 24);
+                              status.setText (error.isEmpty() ? "Exported " + file.getFileName() : error,
+                                              juce::dontSendNotification);
+                          });
+    // NOLINTEND(bugprone-signed-bitwise)
 }
 
 void MelismaEditor::togglePlay()
@@ -174,7 +227,8 @@ void MelismaEditor::timerCallback()
     progress = melismaProcessor.analysisProgress();
     progressBar.setVisible (progress >= 0.0);
 
-    pianoRoll.setPlayheadSeconds (melismaProcessor.playheadSeconds());
+    melismaProcessor.pollRender();
+    pianoRoll.setPlayheadSeconds (melismaProcessor.outputToSourceSeconds (melismaProcessor.playheadSeconds()));
     if (playButton.getButtonText() == "Stop" && !melismaProcessor.isPlaying())
     {
         updateButtons(); // playback reached the end

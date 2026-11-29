@@ -32,7 +32,11 @@ target_sources(melisma_core
         src/editor/Selection.cpp
         src/editor/Snapping.cpp
         src/editor/Viewport.cpp
-        src/model/Take.cpp)
+        src/model/Take.cpp
+        src/synthesis/RenderJob.cpp
+        src/synthesis/Renderer.cpp
+        src/synthesis/TargetPitch.cpp
+        src/synthesis/TimeMap.cpp)
 
 target_include_directories(melisma_core
     PUBLIC

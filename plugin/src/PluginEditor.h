@@ -26,6 +26,7 @@ private:
     void openFile (const juce::File& file);
     void chooseFile();
     void togglePlay();
+    void exportWav();
     void updateButtons();
 
     MelismaProcessor& melismaProcessor;
@@ -34,10 +35,12 @@ private:
     juce::TextButton openButton{"Open..."};
     juce::TextButton playButton{"Play"};
     juce::ToggleButton loopButton{"Loop"};
+    juce::ToggleButton originalButton{"Original"};
     juce::ComboBox snapBox;
     juce::TextButton undoButton{"Undo"};
     juce::TextButton redoButton{"Redo"};
     juce::TextButton fitButton{"Fit"};
+    juce::TextButton exportButton{"Export..."};
     juce::Label status;
     double progress = -1.0;
     juce::ProgressBar progressBar{progress};

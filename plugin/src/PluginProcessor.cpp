@@ -25,14 +25,14 @@ juce::String MelismaProcessor::loadFile (const juce::File& file)
 
     setPlaying (false);
     seek (0.0);
-    {
-        auto audio = std::make_shared<const audio::MonoAudio> (loaded->audio);
-        const juce::SpinLock::ScopedLockType lock (playbackLock);
-        std::swap (playbackAudio, audio);
-        // The previous buffer (now in `audio`) is released here, on the message thread.
-    }
-
+    renderJob.reset();
     take.reset();
+    originalAudio = std::make_shared<const audio::MonoAudio> (loaded->audio);
+    renderedAudio = originalAudio;
+    renderedMap = synthesis::TimeMap (originalAudio->durationSeconds());
+    renderedEdits.clear();
+    publishPlayback();
+
     job = std::make_unique<analysis::AnalysisJob> (std::move (loaded->audio), analysis::AnalysisSettings{});
     fileName = file.getFileName();
     return {};
@@ -51,7 +51,78 @@ bool MelismaProcessor::pollAnalysis()
         return false;
     }
     take = std::make_unique<model::Take> (std::move (*result));
+    // An unedited take renders exactly to its source: nothing to render yet.
+    renderedEdits = synthesis::captureEdits (*take);
+    renderedMap = synthesis::TimeMap::fromTake (*take);
     return true;
+}
+
+void MelismaProcessor::notifyEdited()
+{
+    if (take == nullptr)
+    {
+        return;
+    }
+    if (renderJob != nullptr)
+    {
+        editedDuringRender = true; // re-render when the current job ends
+        return;
+    }
+    startRender();
+}
+
+void MelismaProcessor::startRender()
+{
+    const auto range = synthesis::dirtyOutputRange (*take, renderedEdits);
+    if (!range)
+    {
+        return;
+    }
+    pendingMap = synthesis::TimeMap::fromTake (*take);
+    renderJob = std::make_unique<synthesis::RenderJob> (*take, renderedAudio, range->first, range->second);
+    editedDuringRender = false;
+}
+
+void MelismaProcessor::pollRender()
+{
+    if (renderJob == nullptr || !renderJob->isFinished())
+    {
+        return;
+    }
+    renderedAudio = renderJob->takeResult();
+    renderedEdits = renderJob->renderedEdits();
+    renderedMap = pendingMap;
+    renderJob.reset();
+    publishPlayback();
+
+    if (editedDuringRender)
+    {
+        startRender();
+    }
+}
+
+void MelismaProcessor::setBypassEdits (bool shouldBypass)
+{
+    bypassEdits = shouldBypass;
+    publishPlayback();
+}
+
+void MelismaProcessor::publishPlayback()
+{
+    // Keep the playhead on the same musical position when switching between
+    // renders whose timing differs.
+    const double sourcePos = playbackMap.outputToSource (playhead.load());
+
+    auto next = bypassEdits ? originalAudio : renderedAudio;
+    playbackMap =
+        bypassEdits && originalAudio != nullptr ? synthesis::TimeMap (originalAudio->durationSeconds()) : renderedMap;
+    {
+        const juce::SpinLock::ScopedLockType lock (playbackLock);
+        std::swap (playbackAudio, next);
+    }
+    // `next` now holds the previous buffer; if it was the last owner it is
+    // freed here, on the message thread, never on the audio thread.
+    seek (playbackMap.sourceToOutput (sourcePos));
 }
 
 double MelismaProcessor::analysisProgress() const
@@ -146,6 +217,11 @@ void MelismaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
     }
     playhead.store (readPosition / sourceRate);
+}
+
+const juce::String MelismaProcessor::getName() const
+{
+    return JucePlugin_Name;
 }
 
 juce::AudioProcessorEditor* MelismaProcessor::createEditor()

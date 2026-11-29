@@ -8,7 +8,8 @@ add_library(melisma::juce_adapters ALIAS melisma_juce_adapters)
 
 target_sources(melisma_juce_adapters
     INTERFACE
-        "${CMAKE_CURRENT_SOURCE_DIR}/juce/AudioFileLoader.cpp")
+        "${CMAKE_CURRENT_SOURCE_DIR}/juce/AudioFileLoader.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/juce/AudioFileWriter.cpp")
 
 target_include_directories(melisma_juce_adapters
     INTERFACE
