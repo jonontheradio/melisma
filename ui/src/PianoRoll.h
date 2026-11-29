@@ -7,6 +7,7 @@
 #include <melisma/core/editor/Snapping.h>
 #include <melisma/core/editor/Viewport.h>
 #include <melisma/core/model/Take.h>
+#include <melisma/core/music/Scale.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -33,6 +34,19 @@ namespace melisma::ui
 class PianoRoll final : public juce::Component
 {
 public:
+    /** What a drag on a note does. */
+    enum class Tool : std::uint8_t
+    {
+        main,       // pitch (drag up/down), time (cmd-drag), stretch (edges)
+        drift,      // up/down: more/less slow pitch drift
+        vibrato,    // up/down: deeper/shallower vibrato
+        formant,    // up/down: brighter/darker timbre
+        gain,       // up/down: louder/quieter
+        transition, // left/right: slower/faster glide into the note
+        split,      // click: cut the note at the mouse position
+    };
+    static juce::String toolName (Tool);
+
     PianoRoll();
 
     /** The take to edit (nullptr = nothing loaded). Not owned. */
@@ -44,6 +58,24 @@ public:
 
     void setPitchSnap (editor::PitchSnap snap) { pitchSnap = snap; }
     editor::PitchSnap getPitchSnap() const { return pitchSnap; }
+
+    void setTool (Tool newTool);
+    Tool getTool() const { return tool; }
+
+    void setTuning (const music::Tuning& newTuning);
+    const music::Tuning& getTuning() const { return tuning; }
+
+    model::Take* getTake() { return take; }
+
+    /** Applies `change` to every selected note as one undoable step. */
+    void editSelection (const std::string& name, const std::function<void (model::Note&)>& change);
+    /** Records a command whose changes are already applied (e.g. the correction macro). */
+    void pushCommand (editor::EditCommand command);
+    /** Joins the first selected note with the next one. */
+    void joinSelection();
+
+    /** Called when the selection changes. */
+    std::function<void()> onSelectionChanged;
 
     /** Playhead in source seconds (drawn; set by the owner from playback). */
     void setPlayheadSeconds (double seconds);
@@ -80,6 +112,7 @@ private:
         stretchStart,
         stretchEnd,
         seek,
+        parameter, // drift / vibrato / formant / gain / transition tools
     };
 
     juce::Rectangle<int> noteArea() const;
@@ -89,6 +122,8 @@ private:
     DragMode modeForPress (const juce::MouseEvent&, const model::Note&) const;
     void editsChanged();
     void nudgeSelection (double cents);
+    void selectionChanged();
+    void splitAt (const model::Note& note, double seconds);
 
     void paintGrid (juce::Graphics&) const;
     void paintNotes (juce::Graphics&) const;
@@ -102,6 +137,8 @@ private:
     editor::EditHistory editHistory;
     editor::PitchSnap pitchSnap = editor::PitchSnap::semitone;
     double playheadSeconds = 0.0;
+    Tool tool = Tool::main;
+    music::Tuning tuning;
 
     // Drag state
     DragMode dragMode = DragMode::none;

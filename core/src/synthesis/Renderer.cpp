@@ -85,7 +85,8 @@ Renderer::Renderer (const model::Take& take)
             const double t = static_cast<double> (k) * step;
             const double s = map.outputToSource (t);
             const bool edited = !map.isIdentityAt (t) || std::abs (changes.centsAt (s)) > editThresholdCents
-                                || std::abs (changes.gainDbAt (s)) > editThresholdDb;
+                                || std::abs (changes.gainDbAt (s)) > editThresholdDb
+                                || std::abs (changes.formantAt (s)) > editThresholdCents / 100.0;
             if (edited && !inside)
             {
                 start = std::max (0.0, t - step) * rate;
@@ -154,7 +155,9 @@ Renderer::Renderer (const model::Take& take)
                 const double targetPeriod = sourcePeriod / ratio;
                 const double left = j > runStart ? static_cast<double> (marks[j] - marks[j - 1]) : sourcePeriod;
                 const double right = j + 1 < runEnd ? static_cast<double> (marks[j + 1] - marks[j]) : sourcePeriod;
-                synthesisMarks.push_back ({t, j, amplitudeScale (targetPeriod / sourcePeriod), left, right});
+                const double formantRatio = std::exp2 (changes.formantAt (s / rate) / 12.0);
+                synthesisMarks.push_back (
+                    {t, j, amplitudeScale (targetPeriod / sourcePeriod), formantRatio, left, right});
                 t += targetPeriod;
             }
         }
@@ -215,7 +218,8 @@ void Renderer::renderVoiced (std::size_t first, std::span<float> out, std::span<
             const double w = k < 0 ? hannHalf (static_cast<double> (-k) / std::max (left, 1.0))
                                    : hannHalf (static_cast<double> (k) / std::max (right, 1.0));
             const auto idx = static_cast<std::size_t> (o) - first;
-            out[idx] += static_cast<float> (w * it->scale) * sourceSample (centre + static_cast<double> (k));
+            out[idx] +=
+                static_cast<float> (w * it->scale) * sourceSample (centre + static_cast<double> (k) * it->formantRatio);
         }
     }
 

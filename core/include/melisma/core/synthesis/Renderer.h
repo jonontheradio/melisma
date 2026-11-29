@@ -15,7 +15,10 @@ namespace melisma::synthesis
 
     - Voiced parts (runs of pitch marks) use TD-PSOLA: two-period grains taken
       around the analysis pitch marks are re-placed at the target period.
-      Formants are preserved because the grains themselves are not resampled.
+      Formants are preserved because the grains themselves are not resampled,
+      unless a formant shift is requested: then each grain is read faster or
+      slower (keeping its placement, hence the pitch), which moves the
+      spectral envelope.
     - Unvoiced parts (consonants, breaths, noise) use plain overlap-add of
       short grains following the time map, so they are stretched or moved but
       never pitch-shifted.
@@ -49,6 +52,7 @@ private:
         double outputPosition;    // samples
         std::size_t analysisMark; // index into marks
         double scale;
+        double formantRatio; // > 1 reads the grain faster: formants move up
         double leftSamples;  // grain extent before the mark
         double rightSamples; // grain extent after the mark
     };

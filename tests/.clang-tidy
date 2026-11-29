@@ -6,5 +6,6 @@
 InheritParentConfig: true
 Checks: >
   -bugprone-unchecked-optional-access,
-  -readability-inconsistent-declaration-parameter-name
+  -readability-inconsistent-declaration-parameter-name,
+  -clang-analyzer-optin.core.EnumCastOutOfRange
 ...

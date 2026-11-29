@@ -42,6 +42,7 @@ std::vector<double> movingAverage (const std::vector<double>& x, std::size_t fir
 }
 
 constexpr double mutedDb = -120.0;
+constexpr double adjacentGapSeconds = 0.05; // notes closer than this are a legato line
 } // namespace
 
 double FrameChanges::centsAt (double sourceSeconds) const
@@ -54,6 +55,11 @@ double FrameChanges::gainDbAt (double sourceSeconds) const
     return sampleAt (gainDb, hopSeconds, sourceSeconds);
 }
 
+double FrameChanges::formantAt (double sourceSeconds) const
+{
+    return sampleAt (formantSemitones, hopSeconds, sourceSeconds);
+}
+
 FrameChanges computeFrameChanges (const model::Take& take, double transitionSeconds)
 {
     const auto& track = take.pitch();
@@ -61,6 +67,7 @@ FrameChanges computeFrameChanges (const model::Take& take, double transitionSeco
     out.hopSeconds = track.hopSeconds;
     out.cents.assign (track.size(), 0.0);
     out.gainDb.assign (track.size(), 0.0);
+    out.formantSemitones.assign (track.size(), 0.0);
     if (track.empty())
     {
         return out;
@@ -68,6 +75,7 @@ FrameChanges computeFrameChanges (const model::Take& take, double transitionSeco
 
     std::vector<double> offset (track.size(), 0.0); // the note's own shift, stepped
     std::vector<double> gain (track.size(), 0.0);
+    std::vector<double> formant (track.size(), 0.0);
     const auto driftRadius = static_cast<std::size_t> (std::lround (0.15 / track.hopSeconds)); // ~3 Hz
 
     for (const auto& note : take.notes())
@@ -96,17 +104,44 @@ FrameChanges computeFrameChanges (const model::Take& take, double transitionSeco
             out.cents[i] = 100.0 * ((e.driftAmount - 1.0) * slow + (e.vibratoAmount - 1.0) * fast);
             offset[i] = e.pitchOffsetCents;
             gain[i] = e.muted ? mutedDb : e.gainDb;
+            formant[i] = e.formantShiftSemitones;
         }
     }
 
-    // Smooth the stepped offsets and gains so note changes glide instead of jumping.
+    // Glide between adjacent notes: each note's offset is reached through a
+    // smooth S-curve centred on its start, lasting its transitionSeconds.
+    std::vector<double> smoothOffset = offset;
+    const auto& notes = take.notes();
+    for (std::size_t k = 1; k < notes.size(); ++k)
+    {
+        const auto& prev = notes[k - 1];
+        const auto& note = notes[k];
+        if (note.startSeconds - prev.endSeconds > adjacentGapSeconds)
+        {
+            continue; // separate notes: no glide
+        }
+        const double length = std::max (track.hopSeconds, note.edits.transitionSeconds);
+        const double from = prev.edits.pitchOffsetCents;
+        const double to = note.edits.pitchOffsetCents;
+        const double t0 = note.startSeconds - 0.5 * length;
+        const auto first = track.frameIndexAt (t0);
+        const auto last = std::min (track.size() - 1, track.frameIndexAt (t0 + length));
+        for (std::size_t i = first; i <= last; ++i)
+        {
+            const double x = std::clamp ((track.frames[i].timeSeconds - t0) / length, 0.0, 1.0);
+            smoothOffset[i] = from + (to - from) * x * x * (3.0 - 2.0 * x);
+        }
+    }
+
+    // Gains and formants change smoothly over the default transition time.
     const auto radius = static_cast<std::size_t> (std::lround (0.5 * transitionSeconds / track.hopSeconds));
-    const auto smoothOffset = movingAverage (offset, 0, offset.size(), radius);
     const auto smoothGain = movingAverage (gain, 0, gain.size(), radius);
+    const auto smoothFormant = movingAverage (formant, 0, formant.size(), radius);
     for (std::size_t i = 0; i < track.size(); ++i)
     {
         out.cents[i] += smoothOffset[i];
         out.gainDb[i] = smoothGain[i];
+        out.formantSemitones[i] = smoothFormant[i];
     }
     return out;
 }

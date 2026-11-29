@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <vector>
 
 namespace ts = melisma::testsignals;
@@ -280,4 +281,91 @@ TEST_CASE ("Rendering in blocks equals rendering at once", "[core][synthesis]")
         block = block * 3 % 4093 + 512;
     }
     CHECK (pieces == all.samples);
+}
+
+namespace
+{
+/** Log amplitudes (dB) of the first harmonics of f0 between two times. */
+std::vector<double> harmonicProfile (const MonoAudio& a, double f0, double from, double to, int harmonics)
+{
+    const auto i0 = static_cast<std::size_t> (from * a.sampleRate);
+    const auto n = static_cast<std::size_t> ((to - from) * a.sampleRate);
+    std::vector<double> db;
+    for (int h = 1; h <= harmonics; ++h)
+    {
+        double re = 0.0;
+        double im = 0.0;
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const double ph = 2.0 * std::numbers::pi * f0 * h * static_cast<double> (i) / a.sampleRate;
+            const double w =
+                0.5 - 0.5 * std::cos (2.0 * std::numbers::pi * static_cast<double> (i) / static_cast<double> (n));
+            re += w * static_cast<double> (a.samples[i0 + i]) * std::cos (ph);
+            im += w * static_cast<double> (a.samples[i0 + i]) * std::sin (ph);
+        }
+        db.push_back (10.0 * std::log10 (re * re + im * im + 1e-12));
+    }
+    return db;
+}
+
+/** RMS difference between two dB profiles after removing their mean (level). */
+double profileDistance (const std::vector<double>& a, const std::vector<double>& b)
+{
+    double meanDiff = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        meanDiff += a[i] - b[i];
+    }
+    meanDiff /= static_cast<double> (a.size());
+    double sum = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+    {
+        const double d = a[i] - b[i] - meanDiff;
+        sum += d * d;
+    }
+    return std::sqrt (sum / static_cast<double> (a.size()));
+}
+} // namespace
+
+TEST_CASE ("Formant shift moves the timbre, not the pitch", "[core][synthesis][formant]")
+{
+    const auto makeVowel = [] (double formantScale)
+    {
+        ts::VowelSettings v;
+        v.f0Hz = 110.0;
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            v.formantsHz[i] *= formantScale;
+            v.bandwidthsHz[i] *= formantScale;
+        }
+        auto s = ts::silence (0.1);
+        auto note = ts::vowel (v, 0.8);
+        ts::applyFades (note, 0.02);
+        s.append (note);
+        s.append (ts::silence (0.1));
+        return s;
+    };
+    const double ratio = std::exp2 (4.0 / 12.0);
+    const auto s = makeVowel (1.0);
+    const auto reference = makeVowel (ratio); // what +4 semitones of formants should look like
+
+    auto take = analyse (s);
+    REQUIRE (take.notes().size() == 1);
+    take.findNote (take.notes()[0].id)->edits.formantShiftSemitones = 4.0;
+    const auto out = renderTake (take);
+
+    constexpr int harmonics = 30;
+    const auto original = harmonicProfile ({s.samples, s.sampleRate}, 110.0, 0.3, 0.7, harmonics);
+    const auto expected = harmonicProfile ({reference.samples, reference.sampleRate}, 110.0, 0.3, 0.7, harmonics);
+    const auto measured = harmonicProfile (out, 110.0, 0.3, 0.7, harmonics);
+
+    const double toExpected = profileDistance (measured, expected);
+    const double toOriginal = profileDistance (measured, original);
+    const double pitchShift =
+        melisma::pitch::centsBetween (medianF0 ({s.samples, s.sampleRate}, 0.3, 0.7), medianF0 (out, 0.3, 0.7));
+    INFO ("spectral distance to shifted reference "
+          << toExpected << " dB, to original " << toOriginal << " dB (original vs reference "
+          << profileDistance (original, expected) << " dB), pitch " << pitchShift << " cents");
+    CHECK (toExpected < 0.6 * toOriginal);
+    CHECK (std::abs (pitchShift) < 5.0);
 }

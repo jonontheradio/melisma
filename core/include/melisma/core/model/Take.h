@@ -46,6 +46,18 @@ public:
     /** Notes overlapping [startSeconds, endSeconds). */
     std::vector<const Note*> notesInRange (double startSeconds, double endSeconds) const;
 
+    /** Replaces all notes keeping their ids (undo of split/join). */
+    void restoreNotes (std::vector<Note> notes);
+
+    /** Splits a note at a source time. Both parts keep the edits; the first
+        keeps the id. Each part must last at least minPartSeconds. Returns the
+        id of the second part, or 0 if the split is not possible. */
+    NoteId splitNote (NoteId id, double atSeconds, double minPartSeconds = 0.03);
+
+    /** Joins a note with the next one (no note in between, gap <= maxGapSeconds).
+        The result keeps the first note's id and edits. Returns false if not possible. */
+    bool joinWithNext (NoteId id, double maxGapSeconds = 0.15);
+
     /** True when no note has edits, i.e. the output equals the source. */
     bool isUnedited() const;
 

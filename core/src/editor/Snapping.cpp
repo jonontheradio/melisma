@@ -1,12 +1,20 @@
 #include "melisma/core/editor/Snapping.h"
 
-#include <cmath>
-
 namespace melisma::editor
 {
-double snappedPitchOffsetCents (double detectedMidi, double wantedMidi, PitchSnap snap)
+double snappedPitchOffsetCents (double detectedMidi, double wantedMidi, PitchSnap snap, const music::Tuning& tuning)
 {
-    const double target = snap == PitchSnap::semitone ? std::round (wantedMidi) : wantedMidi;
+    double target = wantedMidi;
+    if (snap == PitchSnap::semitone)
+    {
+        music::Tuning chromatic = tuning;
+        chromatic.scale = {};
+        target = chromatic.nearestTarget (wantedMidi);
+    }
+    else if (snap == PitchSnap::scale)
+    {
+        target = tuning.nearestTarget (wantedMidi);
+    }
     return 100.0 * (target - detectedMidi);
 }
 } // namespace melisma::editor

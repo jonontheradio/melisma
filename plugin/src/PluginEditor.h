@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Inspector.h"
 #include "PianoRoll.h"
 #include "PluginProcessor.h"
 
@@ -28,9 +29,13 @@ private:
     void togglePlay();
     void exportWav();
     void updateButtons();
+    void updateTuning();
+    void detectKey();
+    void applyCorrection();
 
     MelismaProcessor& melismaProcessor;
     ui::PianoRoll pianoRoll;
+    ui::Inspector inspector{pianoRoll};
 
     juce::TextButton openButton{"Open..."};
     juce::TextButton playButton{"Play"};
@@ -42,6 +47,19 @@ private:
     juce::TextButton fitButton{"Fit"};
     juce::TextButton exportButton{"Export..."};
     juce::Label status;
+
+    // Second row: tools, key and the correction macro.
+    juce::ComboBox toolBox;
+    juce::ComboBox rootBox;
+    juce::ComboBox scaleBox;
+    juce::TextButton detectKeyButton{"Detect"};
+    juce::Slider referenceSlider;
+    juce::Slider correctPitchSlider;
+    juce::Slider correctDriftSlider;
+    juce::TextButton correctButton{"Correct"};
+    juce::Label referenceLabel{{}, "A4"};
+    juce::Label pitchLabel{{}, "Pitch"};
+    juce::Label driftLabel{{}, "Drift"};
     double progress = -1.0;
     juce::ProgressBar progressBar{progress};
 

@@ -16,8 +16,9 @@ struct NoteEdits
     double vibratoAmount = 1.0;         // 1 = original vibrato depth, 0 = removed
     double formantShiftSemitones = 0.0; // timbre, independent of pitch
     double gainDb = 0.0;
-    double timeOffsetSeconds = 0.0; // moves the note in time
-    double timeStretch = 1.0;       // > 1 = longer
+    double timeOffsetSeconds = 0.0;  // moves the note in time
+    double timeStretch = 1.0;        // > 1 = longer
+    double transitionSeconds = 0.03; // pitch glide from the previous (adjacent) note into this one
     bool muted = false;
 
     bool isNeutral() const;

@@ -56,6 +56,28 @@ constexpr double minStretch = 0.25;
 constexpr double maxStretch = 4.0;
 } // namespace
 
+juce::String PianoRoll::toolName (Tool t)
+{
+    switch (t)
+    {
+        case Tool::main:
+            return "Pitch / time";
+        case Tool::drift:
+            return "Drift";
+        case Tool::vibrato:
+            return "Vibrato";
+        case Tool::formant:
+            return "Formant";
+        case Tool::gain:
+            return "Gain";
+        case Tool::transition:
+            return "Transition";
+        case Tool::split:
+            return "Split";
+    }
+    return {};
+}
+
 PianoRoll::PianoRoll()
 {
     setWantsKeyboardFocus (true);
@@ -111,11 +133,106 @@ void PianoRoll::setPlayheadSeconds (double seconds)
     repaint (noteArea().withY (0).withHeight (getHeight()));
 }
 
+void PianoRoll::setTool (Tool newTool)
+{
+    tool = newTool;
+    repaint();
+}
+
+void PianoRoll::setTuning (const music::Tuning& newTuning)
+{
+    tuning = newTuning;
+    repaint();
+}
+
+void PianoRoll::selectionChanged()
+{
+    repaint();
+    if (onSelectionChanged)
+    {
+        onSelectionChanged();
+    }
+}
+
+void PianoRoll::editSelection (const std::string& name, const std::function<void (model::Note&)>& change)
+{
+    if (take == nullptr || noteSelection.empty())
+    {
+        return;
+    }
+    const editor::EditSnapshot snapshot (*take, noteSelection.toVector());
+    for (const auto id : noteSelection.noteIds())
+    {
+        if (auto* n = take->findNote (id))
+        {
+            change (*n);
+        }
+    }
+    pushCommand (snapshot.toCommand (name, *take));
+}
+
+void PianoRoll::pushCommand (editor::EditCommand command)
+{
+    if (command.empty())
+    {
+        return;
+    }
+    editHistory.push (std::move (command));
+    editsChanged();
+}
+
+void PianoRoll::splitAt (const model::Note& note, double seconds)
+{
+    editor::EditCommand command{"Split note", {}, take->notes(), {}};
+    const auto newId = take->splitNote (note.id, seconds);
+    if (newId == 0)
+    {
+        return;
+    }
+    command.notesAfter = take->notes();
+    noteSelection.selectOnly (newId);
+    envelopes.build (*take);
+    pushCommand (std::move (command));
+    selectionChanged();
+}
+
+void PianoRoll::joinSelection()
+{
+    if (take == nullptr || noteSelection.empty())
+    {
+        return;
+    }
+    // Ids are not ordered by time: join the earliest selected note with its successor.
+    model::NoteId earliest = *noteSelection.noteIds().begin();
+    double earliestStart = 1e30;
+    for (const auto id : noteSelection.noteIds())
+    {
+        if (const auto* n = take->findNote (id); n != nullptr && n->startSeconds < earliestStart)
+        {
+            earliestStart = n->startSeconds;
+            earliest = id;
+        }
+    }
+    editor::EditCommand command{"Join notes", {}, take->notes(), {}};
+    if (!take->joinWithNext (earliest))
+    {
+        return;
+    }
+    command.notesAfter = take->notes();
+    noteSelection.selectOnly (earliest);
+    envelopes.build (*take);
+    pushCommand (std::move (command));
+    selectionChanged();
+}
+
 void PianoRoll::undo()
 {
     if (take != nullptr && editHistory.undo (*take))
     {
+        envelopes.build (*take);
+        noteSelection.prune (*take);
         editsChanged();
+        selectionChanged();
     }
 }
 
@@ -123,7 +240,10 @@ void PianoRoll::redo()
 {
     if (take != nullptr && editHistory.redo (*take))
     {
+        envelopes.build (*take);
+        noteSelection.prune (*take);
         editsChanged();
+        selectionChanged();
     }
 }
 
@@ -245,7 +365,12 @@ void PianoRoll::paintGrid (juce::Graphics& g) const
     {
         const auto yTop = static_cast<float> (viewport.midiToY (m + 0.5)) + area.getY();
         const auto yBottom = static_cast<float> (viewport.midiToY (m - 0.5)) + area.getY();
-        if (isBlackKey (m))
+        if (tuning.scale.type != music::ScaleType::chromatic && !tuning.scale.contains (m))
+        {
+            g.setColour (theme::outOfScaleRow);
+            g.fillRect (juce::Rectangle<float> (area.getX(), yTop, area.getWidth(), yBottom - yTop));
+        }
+        else if (isBlackKey (m))
         {
             g.setColour (theme::blackKeyRow);
             g.fillRect (juce::Rectangle<float> (area.getX(), yTop, area.getWidth(), yBottom - yTop));
@@ -487,10 +612,16 @@ void PianoRoll::mouseDown (const juce::MouseEvent& e)
         if (!noteSelection.contains (n->id))
         {
             dragMode = DragMode::none; // shift-click removed it
-            repaint();
+            selectionChanged();
             return;
         }
-        dragMode = modeForPress (e, *n);
+        if (tool == Tool::split)
+        {
+            splitAt (*n, dragStartSeconds);
+            dragMode = DragMode::none;
+            return;
+        }
+        dragMode = tool == Tool::main ? modeForPress (e, *n) : DragMode::parameter;
         dragNote = n->id;
         dragNoteStartEdits = n->edits;
         dragSnapshot = editor::EditSnapshot (*take, noteSelection.toVector());
@@ -505,7 +636,7 @@ void PianoRoll::mouseDown (const juce::MouseEvent& e)
         dragSnapshot = editor::EditSnapshot (*take, noteSelection.toVector()); // remembers the base selection
         rubberBand = {};
     }
-    repaint();
+    selectionChanged();
 }
 
 void PianoRoll::mouseDrag (const juce::MouseEvent& e)
@@ -536,7 +667,7 @@ void PianoRoll::mouseDrag (const juce::MouseEvent& e)
             noteSelection.add (id);
         }
         noteSelection.selectInRegion (*take, dragStartSeconds, nowSeconds, dragStartMidi, nowMidi, true);
-        repaint();
+        selectionChanged();
         return;
     }
 
@@ -546,12 +677,47 @@ void PianoRoll::mouseDrag (const juce::MouseEvent& e)
         return;
     }
 
-    if (dragMode == DragMode::pitch)
+    if (dragMode == DragMode::parameter)
+    {
+        const auto dy = static_cast<double> (e.mouseDownPosition.y - e.position.y); // up = positive
+        const auto dx = static_cast<double> (e.position.x - e.mouseDownPosition.x);
+        for (const auto id : dragSnapshot.ids())
+        {
+            auto* n = take->findNote (id);
+            const auto* start = dragSnapshot.find (id);
+            if (n == nullptr || start == nullptr)
+            {
+                continue;
+            }
+            switch (tool)
+            {
+                case Tool::drift:
+                    n->edits.driftAmount = std::clamp (start->driftAmount + dy * 0.01, 0.0, 2.0);
+                    break;
+                case Tool::vibrato:
+                    n->edits.vibratoAmount = std::clamp (start->vibratoAmount + dy * 0.01, 0.0, 3.0);
+                    break;
+                case Tool::formant:
+                    n->edits.formantShiftSemitones = std::clamp (start->formantShiftSemitones + dy * 0.05, -12.0, 12.0);
+                    break;
+                case Tool::gain:
+                    n->edits.gainDb = std::clamp (start->gainDb + dy * 0.1, -60.0, 12.0);
+                    break;
+                case Tool::transition:
+                    n->edits.transitionSeconds = std::clamp (start->transitionSeconds + dx * 0.002, 0.005, 0.5);
+                    break;
+                case Tool::main:
+                case Tool::split:
+                    break;
+            }
+        }
+    }
+    else if (dragMode == DragMode::pitch)
     {
         const auto snap = e.mods.isAltDown() ? editor::PitchSnap::free : pitchSnap;
         const double wanted =
             clicked->detectedMidi + dragNoteStartEdits.pitchOffsetCents / 100.0 + (nowMidi - dragStartMidi);
-        const double newOffset = editor::snappedPitchOffsetCents (clicked->detectedMidi, wanted, snap);
+        const double newOffset = editor::snappedPitchOffsetCents (clicked->detectedMidi, wanted, snap, tuning);
         const double delta = newOffset - dragNoteStartEdits.pitchOffsetCents;
         for (const auto id : dragSnapshot.ids())
         {
@@ -616,6 +782,9 @@ void PianoRoll::mouseUp (const juce::MouseEvent&)
             case DragMode::stretchEnd:
                 name = "Stretch";
                 break;
+            case DragMode::parameter:
+                name = tool == Tool::transition ? "Transition" : "Note parameter";
+                break;
             case DragMode::none:
             case DragMode::rubberBand:
             case DragMode::seek:
@@ -626,6 +795,7 @@ void PianoRoll::mouseUp (const juce::MouseEvent&)
         {
             editHistory.push (std::move (command));
             editsChanged();
+            selectionChanged(); // the inspector shows new values
         }
     }
     dragMode = DragMode::none;
@@ -637,7 +807,20 @@ void PianoRoll::mouseUp (const juce::MouseEvent&)
 void PianoRoll::mouseMove (const juce::MouseEvent& e)
 {
     auto cursor = juce::MouseCursor::NormalCursor;
-    if (const auto* n = noteAtPoint (e.position))
+    const auto* n = noteAtPoint (e.position);
+    if (n != nullptr && tool == Tool::split)
+    {
+        cursor = juce::MouseCursor::IBeamCursor;
+    }
+    else if (n != nullptr && tool == Tool::transition)
+    {
+        cursor = juce::MouseCursor::LeftRightResizeCursor;
+    }
+    else if (n != nullptr && tool != Tool::main)
+    {
+        cursor = juce::MouseCursor::UpDownResizeCursor;
+    }
+    else if (n != nullptr)
     {
         const auto mode = modeForPress (e, *n);
         cursor = (mode == DragMode::stretchStart || mode == DragMode::stretchEnd)
@@ -652,7 +835,7 @@ void PianoRoll::mouseDoubleClick (const juce::MouseEvent& e)
     if (noteAtPoint (e.position) == nullptr)
     {
         noteSelection.clear();
-        repaint();
+        selectionChanged();
     }
 }
 
@@ -718,7 +901,7 @@ bool PianoRoll::keyPressed (const juce::KeyPress& key)
     if (key == juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0) && take != nullptr)
     {
         noteSelection.selectAll (*take);
-        repaint();
+        selectionChanged();
         return true;
     }
     if (key.getKeyCode() == juce::KeyPress::escapeKey)
@@ -731,10 +914,31 @@ bool PianoRoll::keyPressed (const juce::KeyPress& key)
         else
         {
             noteSelection.clear();
+            selectionChanged();
         }
         rubberBand = {};
         repaint();
         return true;
+    }
+    if (!mods.isAnyModifierKeyDown())
+    {
+        const auto c = key.getTextCharacter();
+        if (c >= '1' && c <= '7')
+        {
+            setTool (static_cast<Tool> (c - '1'));
+            selectionChanged(); // lets the owner update its tool selector
+            return true;
+        }
+        if (c == 'j' || c == 'J')
+        {
+            joinSelection();
+            return true;
+        }
+        if (c == 'm' || c == 'M')
+        {
+            editSelection ("Mute", [] (model::Note& note) { note.edits.muted = !note.edits.muted; });
+            return true;
+        }
     }
     if (key.getKeyCode() == juce::KeyPress::upKey || key.getKeyCode() == juce::KeyPress::downKey)
     {

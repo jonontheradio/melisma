@@ -28,11 +28,13 @@ target_sources(melisma_core
         src/analysis/Yin.cpp
         src/audio/MonoAudio.cpp
         src/dsp/Fft.cpp
+        src/editor/Correction.cpp
         src/editor/EditHistory.cpp
         src/editor/Selection.cpp
         src/editor/Snapping.cpp
         src/editor/Viewport.cpp
         src/model/Take.cpp
+        src/music/Scale.cpp
         src/synthesis/RenderJob.cpp
         src/synthesis/Renderer.cpp
         src/synthesis/TargetPitch.cpp
