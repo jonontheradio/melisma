@@ -6,11 +6,25 @@
 #include "melisma/core/synthesis/TimeMap.h"
 
 #include <cstddef>
+#include <cstdint>
+#include <map>
 #include <span>
 #include <vector>
 
 namespace melisma::synthesis
 {
+/** How voiced audio is resynthesised. */
+enum class Algorithm : std::uint8_t
+{
+    psola,   // TD-PSOLA: fast, very natural for moderate shifts
+    vocoder, // WORLD vocoder: better for large pitch and formant changes, slower
+};
+
+struct RenderSettings
+{
+    Algorithm algorithm = Algorithm::psola;
+};
+
 /** Renders a take with its edits applied.
 
     - Voiced parts (runs of pitch marks) use TD-PSOLA: two-period grains taken
@@ -27,12 +41,14 @@ namespace melisma::synthesis
       bit-exactly to its source.
 
     A Renderer is a snapshot of the take's edits at construction: build a new
-    one after edits. render() is deterministic for any range, so ranges can be
+    one after edits. One Renderer must not render from two threads at once.
+    With the vocoder each voiced run is synthesised whole (and cached), so
+    the output is also independent of how ranges are split. render() is deterministic for any range, so ranges can be
     rendered independently (incremental re-rendering) and concatenated. */
 class Renderer
 {
 public:
-    explicit Renderer (const model::Take& take);
+    explicit Renderer (const model::Take& take, RenderSettings settings = {});
 
     double sampleRate() const { return rate; }
     /** Length of the rendered output, in samples. */
@@ -62,7 +78,13 @@ private:
     void renderVoiced (std::size_t first, std::span<float> out, std::span<float> weight) const;
     void renderUnvoiced (std::size_t first, std::span<float> out) const;
 
+    void renderVocoded (std::size_t first, std::span<float> out) const;
+
     const audio::MonoAudio& source;
+    const analysis::PitchTrack& track;
+    RenderSettings settings;
+    std::vector<std::pair<double, double>> voicedSourceRuns; // [start, end) seconds, parallel to voicedOutputRegions
+    mutable std::map<std::size_t, std::vector<float>> vocoderCache; // per voiced run (not thread-safe)
     std::vector<std::size_t> marks;
     double rate;
     TimeMap map;
@@ -74,5 +96,5 @@ private:
 };
 
 /** Convenience: renders a take with its current edits. */
-audio::MonoAudio renderTake (const model::Take& take);
+audio::MonoAudio renderTake (const model::Take& take, RenderSettings settings = {});
 } // namespace melisma::synthesis

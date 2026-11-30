@@ -59,6 +59,7 @@ private:
     juce::ComboBox rootBox;
     juce::ComboBox scaleBox;
     juce::TextButton detectKeyButton{"Detect"};
+    juce::ComboBox engineBox;
     juce::Slider referenceSlider;
     juce::Slider correctPitchSlider;
     juce::Slider correctDriftSlider;

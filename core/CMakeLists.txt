@@ -40,7 +40,8 @@ target_sources(melisma_core
         src/synthesis/RenderJob.cpp
         src/synthesis/Renderer.cpp
         src/synthesis/TargetPitch.cpp
-        src/synthesis/TimeMap.cpp)
+        src/synthesis/TimeMap.cpp
+        src/synthesis/Vocoder.cpp)
 
 target_include_directories(melisma_core
     PUBLIC
@@ -50,6 +51,6 @@ target_include_directories(melisma_core
 target_compile_features(melisma_core PUBLIC cxx_std_20)
 
 find_package(Threads REQUIRED)
-target_link_libraries(melisma_core PUBLIC Threads::Threads)
+target_link_libraries(melisma_core PUBLIC Threads::Threads PRIVATE melisma_world)
 
 melisma_set_warnings(melisma_core)

@@ -19,6 +19,7 @@ melisma_set_warnings(melisma_test_support)
 add_executable(melisma_tests
     core/PitchTests.cpp
     core/analysis/AnalysisTests.cpp
+    core/analysis/HardCasesTests.cpp
     core/analysis/NoteSegmentationTests.cpp
     core/analysis/OnsetTests.cpp
     core/analysis/PitchMarksTests.cpp
@@ -39,6 +40,7 @@ add_executable(melisma_tests
     core/synthesis/RenderJobTests.cpp
     core/synthesis/RendererTests.cpp
     core/synthesis/TimeMapTests.cpp
+    core/synthesis/VocoderTests.cpp
     core/VersionTests.cpp
     support/TestSignalsTests.cpp)
 

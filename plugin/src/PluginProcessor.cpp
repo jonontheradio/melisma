@@ -173,8 +173,27 @@ void MelismaProcessor::startRender()
         return;
     }
     pendingMap = synthesis::TimeMap::fromTake (*take);
-    renderJob = std::make_unique<synthesis::RenderJob> (*take, renderedAudio, range->first, range->second);
+    renderJob =
+        std::make_unique<synthesis::RenderJob> (*take, renderedAudio, range->first, range->second, renderSettings);
     editedDuringRender = false;
+}
+
+void MelismaProcessor::setRenderAlgorithm (synthesis::Algorithm algorithm)
+{
+    if (algorithm == renderSettings.algorithm)
+    {
+        return;
+    }
+    renderSettings.algorithm = algorithm;
+    renderedEdits.clear(); // everything edited must be rendered again with the new engine
+    if (take != nullptr && renderJob == nullptr)
+    {
+        startRender();
+    }
+    else if (renderJob != nullptr)
+    {
+        editedDuringRender = true;
+    }
 }
 
 void MelismaProcessor::setBypassEdits (bool shouldBypass)
@@ -500,6 +519,7 @@ void MelismaProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("version", 1, nullptr);
     tree.appendChild (apvts.copyState(), nullptr);
     tree.appendChild (settings.createCopy(), nullptr);
+    tree.setProperty ("algorithm", static_cast<int> (renderSettings.algorithm), nullptr);
 
     if (take != nullptr && originalAudio != nullptr)
     {
@@ -549,6 +569,11 @@ void MelismaProcessor::restoreState (const juce::ValueTree& tree)
     {
         settings.copyPropertiesAndChildrenFrom (saved, nullptr);
     }
+
+    renderSettings.algorithm =
+        static_cast<int> (tree.getProperty ("algorithm", 0)) == static_cast<int> (synthesis::Algorithm::vocoder)
+            ? synthesis::Algorithm::vocoder
+            : synthesis::Algorithm::psola;
 
     const auto* audioBlock = tree.getProperty ("audio").getBinaryData();
     if (audioBlock == nullptr)

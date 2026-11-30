@@ -549,3 +549,42 @@ TEST_CASE ("Plugin: Original and Mix parameters", "[plugin][parameters]")
     CHECK (std::abs (dry - bypassed) < 0.01 * bypassed);
     file.deleteFile();
 }
+
+TEST_CASE ("Plugin: switching the engine re-renders and is saved", "[plugin][engine]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    const auto file = writeTestFile (ts::melody ({{57.0, 0.4}, {62.0, 0.4}}));
+    MelismaProcessor p;
+    p.prepareToPlay (44100.0, 512);
+    REQUIRE (p.loadFile (file).isEmpty());
+    REQUIRE (waitFor ([&p] { return analysed (p); }));
+    p.currentTake()->findNote (p.currentTake()->notes()[0].id)->edits.pitchOffsetCents = 500.0;
+    p.notifyEdited();
+    REQUIRE (waitFor (
+        [&p]
+        {
+            p.runBackgroundTasks();
+            return !p.isRendering();
+        }));
+    const auto psola = p.currentRender();
+
+    p.setRenderAlgorithm (melisma::synthesis::Algorithm::vocoder);
+    REQUIRE (p.isRendering());
+    REQUIRE (waitFor (
+        [&p]
+        {
+            p.runBackgroundTasks();
+            return !p.isRendering();
+        }));
+    const auto vocoder = p.currentRender();
+    CHECK (vocoder != psola);
+    CHECK (vocoder->samples != psola->samples);
+
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    MelismaProcessor q;
+    q.prepareToPlay (44100.0, 512);
+    q.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (q.renderAlgorithm() == melisma::synthesis::Algorithm::vocoder);
+    file.deleteFile();
+}

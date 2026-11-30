@@ -29,7 +29,7 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     }
     addChildComponent (progressBar);
     addAndMakeVisible (inspector);
-    for (auto* c : std::initializer_list<juce::Component*>{&toolBox, &rootBox, &scaleBox, &detectKeyButton,
+    for (auto* c : std::initializer_list<juce::Component*>{&toolBox, &rootBox, &scaleBox, &detectKeyButton, &engineBox,
                                                            &referenceSlider, &correctPitchSlider, &correctDriftSlider,
                                                            &correctButton, &referenceLabel, &pitchLabel, &driftLabel})
     {
@@ -59,6 +59,17 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     scaleBox.setSelectedId (static_cast<int> (music::ScaleType::chromatic) + 1, juce::dontSendNotification);
     rootBox.onChange = [this] { updateTuning(); };
     scaleBox.onChange = [this] { updateTuning(); };
+    engineBox.addItem ("Engine: PSOLA", 1);
+    engineBox.addItem ("Engine: Vocoder", 2);
+    engineBox.setTooltip (
+        "PSOLA: fast and natural. Vocoder (WORLD): an alternative for large pitch and formant changes");
+    engineBox.setSelectedId (melismaProcessor.renderAlgorithm() == synthesis::Algorithm::vocoder ? 2 : 1,
+                             juce::dontSendNotification);
+    engineBox.onChange = [this]
+    {
+        melismaProcessor.setRenderAlgorithm (engineBox.getSelectedId() == 2 ? synthesis::Algorithm::vocoder
+                                                                            : synthesis::Algorithm::psola);
+    };
     detectKeyButton.setTooltip ("Guess the key from the notes");
     detectKeyButton.onClick = [this] { detectKey(); };
 
@@ -139,7 +150,7 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     pianoRoll.onSeek = [this] (double seconds)
     { melismaProcessor.seek (melismaProcessor.sourceToOutputSeconds (seconds)); };
     setResizable (true, true);
-    setResizeLimits (1180, 500, 3200, 2000);
+    setResizeLimits (1340, 500, 3200, 2000);
     restoreSettings();
     if (melismaProcessor.currentTake() != nullptr)
     {
@@ -194,6 +205,8 @@ void MelismaEditor::resized()
     scaleBox.setBounds (row2.removeFromLeft (140));
     row2.removeFromLeft (4);
     detectKeyButton.setBounds (row2.removeFromLeft (60));
+    row2.removeFromLeft (12);
+    engineBox.setBounds (row2.removeFromLeft (150));
     row2.removeFromLeft (12);
     referenceLabel.setBounds (row2.removeFromLeft (28));
     referenceSlider.setBounds (row2.removeFromLeft (170));
@@ -305,7 +318,7 @@ void MelismaEditor::exportWav()
 void MelismaEditor::restoreSettings()
 {
     const auto& s = melismaProcessor.editorSettings();
-    setSize (s.getProperty ("width", 1280), s.getProperty ("height", 720));
+    setSize (s.getProperty ("width", 1400), s.getProperty ("height", 760));
     rootBox.setSelectedId (static_cast<int> (s.getProperty ("root", 0)) + 1, juce::dontSendNotification);
     scaleBox.setSelectedId (static_cast<int> (s.getProperty ("scale", static_cast<int> (music::ScaleType::chromatic)))
                                 + 1,

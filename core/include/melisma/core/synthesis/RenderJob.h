@@ -2,6 +2,7 @@
 
 #include "melisma/core/audio/MonoAudio.h"
 #include "melisma/core/model/Take.h"
+#include "melisma/core/synthesis/Renderer.h"
 
 #include <atomic>
 #include <map>
@@ -26,7 +27,7 @@ std::optional<std::pair<double, double>> dirtyOutputRange (const model::Take& ta
     output length changed or there is no previous render. The result is
     identical to a full render. */
 audio::MonoAudio renderIncremental (const model::Take& take, const audio::MonoAudio* previous, double dirtyStart,
-                                    double dirtyEnd);
+                                    double dirtyEnd, RenderSettings settings = {});
 
 /** Runs renderIncremental on a background thread on its own copy of the take.
     Poll isFinished() from the GUI, then takeResult(). Destroying it waits for
@@ -35,7 +36,7 @@ class RenderJob
 {
 public:
     RenderJob (model::Take snapshot, std::shared_ptr<const audio::MonoAudio> previous, double dirtyStart,
-               double dirtyEnd);
+               double dirtyEnd, RenderSettings settings = {});
     ~RenderJob() = default;
 
     RenderJob (const RenderJob&) = delete;

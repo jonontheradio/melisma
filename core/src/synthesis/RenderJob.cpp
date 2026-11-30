@@ -68,9 +68,9 @@ std::optional<std::pair<double, double>> dirtyOutputRange (const model::Take& ta
 }
 
 audio::MonoAudio renderIncremental (const model::Take& take, const audio::MonoAudio* previous, double dirtyStart,
-                                    double dirtyEnd)
+                                    double dirtyEnd, RenderSettings settings)
 {
-    const Renderer renderer (take);
+    const Renderer renderer (take, settings);
     if (previous == nullptr || previous->size() != renderer.outputLength()
         || previous->sampleRate != renderer.sampleRate())
     {
@@ -89,13 +89,13 @@ audio::MonoAudio renderIncremental (const model::Take& take, const audio::MonoAu
 }
 
 RenderJob::RenderJob (model::Take snapshot, std::shared_ptr<const audio::MonoAudio> previous, double dirtyStart,
-                      double dirtyEnd)
+                      double dirtyEnd, RenderSettings settings)
     : edits (captureEdits (snapshot))
     , worker (
-          [this, take = std::move (snapshot), prev = std::move (previous), dirtyStart, dirtyEnd]
+          [this, take = std::move (snapshot), prev = std::move (previous), dirtyStart, dirtyEnd, settings]
           {
-              result =
-                  std::make_shared<const audio::MonoAudio> (renderIncremental (take, prev.get(), dirtyStart, dirtyEnd));
+              result = std::make_shared<const audio::MonoAudio> (
+                  renderIncremental (take, prev.get(), dirtyStart, dirtyEnd, settings));
               finished.store (true); // publishes `result`
           })
 {

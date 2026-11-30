@@ -25,3 +25,26 @@ if(MELISMA_BUILD_TESTS)
     FetchContent_MakeAvailable(Catch2)
     list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
 endif()
+
+# ---- WORLD vocoder (modified BSD), used by the vocoder render mode ------------
+# Only its sources are used (not its CMake project), built as a small static
+# library without our warnings.
+FetchContent_Declare(world
+    URL      https://github.com/mmorise/World/archive/refs/tags/v1.0.1.tar.gz
+    URL_HASH SHA256=2395f13dbfdabf1ea490a148430afb33d06f1fc27539bc285d949d6fff604958
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR  do-not-add-subdirectory) # fetch only; targets are defined below
+FetchContent_MakeAvailable(world)
+
+add_library(melisma_world STATIC
+    "${world_SOURCE_DIR}/src/cheaptrick.cpp"
+    "${world_SOURCE_DIR}/src/common.cpp"
+    "${world_SOURCE_DIR}/src/d4c.cpp"
+    "${world_SOURCE_DIR}/src/fft.cpp"
+    "${world_SOURCE_DIR}/src/matlabfunctions.cpp"
+    "${world_SOURCE_DIR}/src/synthesis.cpp")
+target_include_directories(melisma_world SYSTEM PUBLIC "${world_SOURCE_DIR}/src")
+set_target_properties(melisma_world PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(NOT MSVC)
+    target_compile_options(melisma_world PRIVATE -w) # third-party: no warnings
+endif()
