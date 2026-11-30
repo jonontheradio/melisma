@@ -77,6 +77,10 @@ public:
     /** Called when the selection changes. */
     std::function<void()> onSelectionChanged;
 
+    /** Bars and beats from the host's tempo. bpm <= 0 shows seconds instead.
+        ppqAtTakeStart: the host's position (quarter notes) at the take's start. */
+    void setTempoGrid (double bpm, int numerator, int denominator, double ppqAtTakeStart);
+
     /** Playhead in source seconds (drawn; set by the owner from playback). */
     void setPlayheadSeconds (double seconds);
 
@@ -129,6 +133,7 @@ private:
     void paintNotes (juce::Graphics&) const;
     void paintKeyboard (juce::Graphics&) const;
     void paintRuler (juce::Graphics&) const;
+    void forEachBeatLine (const std::function<void (double seconds, bool isBar, long barNumber)>& draw) const;
 
     model::Take* take = nullptr;
     NoteEnvelopes envelopes;
@@ -138,6 +143,10 @@ private:
     editor::PitchSnap pitchSnap = editor::PitchSnap::semitone;
     double playheadSeconds = 0.0;
     Tool tool = Tool::main;
+    double tempoBpm = 0.0;
+    int tempoNumerator = 4;
+    int tempoDenominator = 4;
+    double tempoPpqAtStart = 0.0;
     music::Tuning tuning;
 
     // Drag state

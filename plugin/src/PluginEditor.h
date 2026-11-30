@@ -32,11 +32,17 @@ private:
     void updateTuning();
     void detectKey();
     void applyCorrection();
+    void captureAgain();
+    void showTake();
+    void restoreSettings();
+    void saveSettings();
+    juce::String captureStatus() const;
 
     MelismaProcessor& melismaProcessor;
     ui::PianoRoll pianoRoll;
     ui::Inspector inspector{pianoRoll};
 
+    juce::TextButton captureButton{"Capture"};
     juce::TextButton openButton{"Open..."};
     juce::TextButton playButton{"Play"};
     juce::ToggleButton loopButton{"Loop"};

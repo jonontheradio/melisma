@@ -21,9 +21,9 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     , melismaProcessor (p)
 {
     addAndMakeVisible (pianoRoll);
-    for (auto* c :
-         std::initializer_list<juce::Component*>{&openButton, &playButton, &loopButton, &originalButton, &snapBox,
-                                                 &undoButton, &redoButton, &fitButton, &exportButton, &status})
+    for (auto* c : std::initializer_list<juce::Component*>{&captureButton, &openButton, &playButton, &loopButton,
+                                                           &originalButton, &snapBox, &undoButton, &redoButton,
+                                                           &fitButton, &exportButton, &status})
     {
         addAndMakeVisible (c);
     }
@@ -91,6 +91,8 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     playButton.onClick = [this] { togglePlay(); };
     loopButton.setToggleState (melismaProcessor.isLooping(), juce::dontSendNotification);
     loopButton.onClick = [this] { melismaProcessor.setLooping (loopButton.getToggleState()); };
+    captureButton.setTooltip ("Discard the current take and record a new one the next time the host plays");
+    captureButton.onClick = [this] { captureAgain(); };
     originalButton.setTooltip ("Play the original audio instead of the edited one (A/B)");
     originalButton.onClick = [this] { melismaProcessor.setBypassEdits (originalButton.getToggleState()); };
     undoButton.onClick = [this] { pianoRoll.undo(); };
@@ -104,6 +106,7 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     snapBox.setSelectedId (1, juce::dontSendNotification);
     snapBox.onChange = [this]
     {
+        saveSettings();
         switch (snapBox.getSelectedId())
         {
             case 2:
@@ -135,15 +138,13 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     };
     pianoRoll.onSeek = [this] (double seconds)
     { melismaProcessor.seek (melismaProcessor.sourceToOutputSeconds (seconds)); };
-    pianoRoll.setTake (melismaProcessor.currentTake());
+    setResizable (true, true);
+    setResizeLimits (1180, 500, 3200, 2000);
+    restoreSettings();
     if (melismaProcessor.currentTake() != nullptr)
     {
-        status.setText (melismaProcessor.loadedFileName(), juce::dontSendNotification);
+        showTake();
     }
-
-    setResizable (true, true);
-    setResizeLimits (1100, 500, 3200, 2000);
-    setSize (1280, 720);
     updateButtons();
     startTimerHz (30);
 }
@@ -160,9 +161,12 @@ void MelismaEditor::paint (juce::Graphics& g)
 
 void MelismaEditor::resized()
 {
+    saveSettings();
     auto area = getLocalBounds();
     auto bar = area.removeFromTop (toolbarHeight).reduced (8, 6);
-    openButton.setBounds (bar.removeFromLeft (80));
+    captureButton.setBounds (bar.removeFromLeft (76));
+    bar.removeFromLeft (4);
+    openButton.setBounds (bar.removeFromLeft (76));
     bar.removeFromLeft (12);
     playButton.setBounds (bar.removeFromLeft (64));
     bar.removeFromLeft (6);
@@ -298,6 +302,72 @@ void MelismaEditor::exportWav()
     // NOLINTEND(bugprone-signed-bitwise)
 }
 
+void MelismaEditor::restoreSettings()
+{
+    const auto& s = melismaProcessor.editorSettings();
+    setSize (s.getProperty ("width", 1280), s.getProperty ("height", 720));
+    rootBox.setSelectedId (static_cast<int> (s.getProperty ("root", 0)) + 1, juce::dontSendNotification);
+    scaleBox.setSelectedId (static_cast<int> (s.getProperty ("scale", static_cast<int> (music::ScaleType::chromatic)))
+                                + 1,
+                            juce::dontSendNotification);
+    referenceSlider.setValue (s.getProperty ("referenceHz", 440.0), juce::dontSendNotification);
+    snapBox.setSelectedId (s.getProperty ("snap", 1), juce::sendNotificationSync);
+    updateTuning();
+}
+
+void MelismaEditor::saveSettings()
+{
+    auto& s = melismaProcessor.editorSettings();
+    s.setProperty ("width", getWidth(), nullptr);
+    s.setProperty ("height", getHeight(), nullptr);
+    s.setProperty ("root", rootBox.getSelectedId() - 1, nullptr);
+    s.setProperty ("scale", scaleBox.getSelectedId() - 1, nullptr);
+    s.setProperty ("referenceHz", referenceSlider.getValue(), nullptr);
+    s.setProperty ("snap", snapBox.getSelectedId(), nullptr);
+}
+
+void MelismaEditor::captureAgain()
+{
+    pianoRoll.setTake (nullptr);
+    inspector.refresh();
+    melismaProcessor.armCapture();
+    updateButtons();
+}
+
+void MelismaEditor::showTake()
+{
+    auto* take = melismaProcessor.currentTake();
+    pianoRoll.setTake (take);
+    inspector.refresh();
+    if (take != nullptr)
+    {
+        status.setText (melismaProcessor.loadedFileName() + "  -  " + juce::String (take->notes().size()) + " notes",
+                        juce::dontSendNotification);
+    }
+    updateButtons();
+}
+
+juce::String MelismaEditor::captureStatus() const
+{
+    using State = MelismaProcessor::CaptureState;
+    switch (melismaProcessor.captureState())
+    {
+        case State::idle:
+            return "Open a file, or press Capture and play the host";
+        case State::armed:
+            return juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f"))
+                   + " Ready to capture: start playback in the host";
+        case State::recording:
+            return juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f")) + " Recording "
+                   + juce::String (melismaProcessor.capturedSeconds(), 1) + " s - stop the host when done";
+        case State::analysing:
+            return "Analysing...";
+        case State::ready:
+            return {};
+    }
+    return {};
+}
+
 void MelismaEditor::updateTuning()
 {
     music::Tuning tuning;
@@ -305,6 +375,7 @@ void MelismaEditor::updateTuning()
     tuning.scale.root = rootBox.getSelectedId() - 1;
     tuning.scale.type = static_cast<music::ScaleType> (scaleBox.getSelectedId() - 1);
     pianoRoll.setTuning (tuning);
+    saveSettings();
 }
 
 void MelismaEditor::detectKey()
@@ -358,20 +429,24 @@ void MelismaEditor::updateButtons()
 
 void MelismaEditor::timerCallback()
 {
-    if (melismaProcessor.pollAnalysis())
+    if (melismaProcessor.takeNewTake())
     {
-        auto* take = melismaProcessor.currentTake();
-        pianoRoll.setTake (take);
-        inspector.refresh();
-        status.setText (melismaProcessor.loadedFileName() + "  -  " + juce::String (take->notes().size()) + " notes",
-                        juce::dontSendNotification);
-        updateButtons();
+        showTake();
     }
 
     progress = melismaProcessor.analysisProgress();
     progressBar.setVisible (progress >= 0.0);
+    if (const auto text = captureStatus(); text.isNotEmpty())
+    {
+        status.setText (text, juce::dontSendNotification);
+    }
 
-    melismaProcessor.pollRender();
+    // The A/B parameter can be automated by the host.
+    originalButton.setToggleState (melismaProcessor.isBypassingEdits(), juce::dontSendNotification);
+
+    const auto tempo = melismaProcessor.tempo();
+    pianoRoll.setTempoGrid (tempo.bpm, tempo.numerator, tempo.denominator, tempo.ppqAtTakeStart);
+
     pianoRoll.setPlayheadSeconds (melismaProcessor.outputToSourceSeconds (melismaProcessor.playheadSeconds()));
     if (playButton.getButtonText() == "Stop" && !melismaProcessor.isPlaying())
     {

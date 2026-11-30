@@ -26,6 +26,7 @@ target_sources(melisma_core
         src/analysis/Pyin.cpp
         src/analysis/Voicing.cpp
         src/analysis/Yin.cpp
+        src/capture/CaptureBuffer.cpp
         src/audio/MonoAudio.cpp
         src/dsp/Fft.cpp
         src/editor/Correction.cpp
@@ -34,6 +35,7 @@ target_sources(melisma_core
         src/editor/Snapping.cpp
         src/editor/Viewport.cpp
         src/model/Take.cpp
+        src/model/TakeSerializer.cpp
         src/music/Scale.cpp
         src/synthesis/RenderJob.cpp
         src/synthesis/Renderer.cpp
