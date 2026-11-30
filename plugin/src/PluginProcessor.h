@@ -66,6 +66,10 @@ public:
     bool isRendering() const { return renderJob != nullptr; }
     std::shared_ptr<const audio::MonoAudio> currentRender() const { return renderedAudio; }
 
+    /** Resynthesis engine for the whole take (re-renders everything). */
+    void setRenderAlgorithm (synthesis::Algorithm algorithm);
+    synthesis::Algorithm renderAlgorithm() const { return renderSettings.algorithm; }
+
     void setBypassEdits (bool shouldBypass);
     bool isBypassingEdits() const;
 
@@ -163,6 +167,7 @@ private:
     synthesis::TimeMap pendingMap;
     synthesis::TimeMap playbackMap;
     std::unique_ptr<synthesis::RenderJob> renderJob;
+    synthesis::RenderSettings renderSettings;
     bool editedDuringRender = false;
     std::unique_ptr<capture::CaptureBuffer> captureOwned;
 

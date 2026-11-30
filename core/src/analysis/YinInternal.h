@@ -32,21 +32,22 @@ public:
     void computeCmndf (const std::vector<double>& frame)
     {
         // Cross-correlation r(tau) = sum_{j<W} x[j] x[j+tau] via FFT.
+        // Both inputs are real, so one complex FFT carries them: a in the real
+        // part, b in the imaginary part, separated with conjugate symmetry.
         std::ranges::fill (spectrumA, std::complex<double>{});
-        std::ranges::fill (spectrumB, std::complex<double>{});
-        for (std::size_t j = 0; j < window; ++j)
-        {
-            spectrumA[j] = frame[j];
-        }
         for (std::size_t j = 0; j < frame.size(); ++j)
         {
-            spectrumB[j] = frame[j];
+            spectrumA[j] = {j < window ? frame[j] : 0.0, frame[j]};
         }
         fft.forward (spectrumA);
-        fft.forward (spectrumB);
-        for (std::size_t k = 0; k < spectrumA.size(); ++k)
+        const std::size_t n = spectrumA.size();
+        for (std::size_t k = 0; k < n; ++k)
         {
-            spectrumB[k] *= std::conj (spectrumA[k]);
+            const auto z = spectrumA[k];
+            const auto zMirror = std::conj (spectrumA[(n - k) % n]);
+            const auto a = 0.5 * (z + zMirror);                              // spectrum of the window
+            const auto b = std::complex<double> (0.0, -0.5) * (z - zMirror); // spectrum of the frame
+            spectrumB[k] = b * std::conj (a);
         }
         fft.inverse (spectrumB); // spectrumB[tau].real() = r(tau)
 

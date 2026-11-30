@@ -38,6 +38,16 @@ TEST_CASE ("Unedited notes give an identity map", "[core][synthesis][timemap]")
     CHECK (map.outputDuration() == Approx (3.0));
 }
 
+TEST_CASE ("Adjacent (legato) notes keep an identity map", "[core][synthesis][timemap]")
+{
+    const auto map = TimeMap::fromTake (takeWithNotes (2.0, {{0.2, 0.5}, {0.5, 0.9}, {0.9, 1.4}}));
+    for (const double t : {0.1, 0.5, 0.7, 0.9, 1.2, 1.9})
+    {
+        CHECK (map.isIdentityAt (t));
+    }
+    CHECK (map.outputDuration() == Approx (2.0));
+}
+
 TEST_CASE ("Stretching a note shifts what follows", "[core][synthesis][timemap]")
 {
     auto take = takeWithNotes (3.0, {{0.5, 1.0}, {1.5, 2.0}});
@@ -46,12 +56,12 @@ TEST_CASE ("Stretching a note shifts what follows", "[core][synthesis][timemap]"
 
     CHECK (map.sourceToOutput (0.75) == Approx (1.0)); // middle of the stretched note
     CHECK (map.sourceToOutput (1.0) == Approx (1.5));
-    CHECK (map.sourceToOutput (1.5) == Approx (1.501).margin (1e-6)); // the gap shrinks to (almost) nothing
-    CHECK (map.sourceToOutput (2.0) == Approx (2.001).margin (1e-6)); // note 2 is pushed, not squeezed
-    CHECK (map.outputDuration() == Approx (3.001).margin (1e-6));
+    CHECK (map.sourceToOutput (1.5) == Approx (1.5).margin (1e-6)); // the gap shrinks to nothing
+    CHECK (map.sourceToOutput (2.0) == Approx (2.0).margin (1e-6)); // note 2 keeps its length
+    CHECK (map.outputDuration() == Approx (3.0).margin (1e-6));
     CHECK (map.outputToSource (map.sourceToOutput (0.9)) == Approx (0.9));
     CHECK_FALSE (map.isIdentityAt (0.8));
-    CHECK (map.outputToSource (2.5) == Approx (2.499).margin (1e-6)); // everything after is pushed by 1 ms
+    CHECK (map.outputToSource (2.5) == Approx (2.5).margin (1e-6)); // after note 2: back in place
 }
 
 TEST_CASE ("A note dragged over its neighbour pushes it", "[core][synthesis][timemap]")
@@ -67,6 +77,6 @@ TEST_CASE ("A note dragged over its neighbour pushes it", "[core][synthesis][tim
         CHECK (a[i].output > a[i - 1].output);
     }
     // Note 1 now ends at 1.6, so note 2 (0.4 s long) is pushed to start right after it.
-    CHECK (map.sourceToOutput (1.2) == Approx (1.601).margin (1e-6));
+    CHECK (map.sourceToOutput (1.2) == Approx (1.6).margin (1e-6));
     CHECK (map.sourceToOutput (1.6) - map.sourceToOutput (1.2) == Approx (0.4));
 }

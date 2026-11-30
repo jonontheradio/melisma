@@ -141,6 +141,189 @@ std::vector<Range> splitAtPitchChanges (const std::vector<double>& midi, double 
     return notes;
 }
 
+/** Second pass for fast passages (melismas): notes shorter than the
+    vibrato-free trend window can hide inside a neighbour. A "plateau" — at
+    least minFrames where the detailed pitch stays within a narrow band — that
+    sits clearly away from its note's centre becomes a note of its own.
+    Vibrato does not form such plateaus: it keeps moving. */
+/** True when the pitch inside the note swings periodically at a vibrato
+    rate (4-8 Hz at a 5 ms hop): its extremes must not be taken for notes. */
+bool hasVibrato (const std::vector<double>& midi, Range note, std::size_t trendRadius)
+{
+    constexpr std::size_t minLag = 25; // 8 Hz
+    constexpr std::size_t maxLag = 50; // 4 Hz
+    if (note.size() < 2 * maxLag)
+    {
+        return false;
+    }
+    const auto trend = movingAverage (std::vector<double> (midi.begin() + static_cast<std::ptrdiff_t> (note.first),
+                                                           midi.begin() + static_cast<std::ptrdiff_t> (note.last)),
+                                      trendRadius);
+    std::vector<double> detail (note.size());
+    double energy = 0.0;
+    for (std::size_t i = 0; i < note.size(); ++i)
+    {
+        detail[i] = midi[note.first + i] - trend[i];
+        energy += detail[i] * detail[i];
+    }
+    if (std::sqrt (energy / static_cast<double> (note.size())) < 0.1)
+    {
+        return false; // too little movement to matter
+    }
+    double best = 0.0;
+    for (std::size_t lag = minLag; lag <= maxLag; ++lag)
+    {
+        double num = 0.0;
+        double den = 0.0;
+        for (std::size_t i = 0; i + lag < detail.size(); ++i)
+        {
+            num += detail[i] * detail[i + lag];
+            den += detail[i] * detail[i];
+        }
+        best = std::max (best, den > 0.0 ? num / den : 0.0);
+    }
+    return best >= 0.4;
+}
+
+void splitAtPlateaus (std::vector<Range>& notes, const std::vector<double>& midi, double splitSemitones,
+                      std::size_t minFrames, std::size_t trendRadius)
+{
+    constexpr double bandSemitones = 0.4;      // max - min within a plateau: flatter than vibrato
+    constexpr double minStepSemitones = 0.85;  // melisma steps are about a semitone or more
+    constexpr double quickStepSemitones = 0.7; // ...reached within quickStepFrames of the plateau
+    constexpr std::size_t quickStepFrames = 8; // 40 ms at a 5 ms hop
+    std::vector<Range> result;
+    for (const auto& note : notes)
+    {
+        if (note.size() < 2 * minFrames || hasVibrato (midi, note, trendRadius))
+        {
+            result.push_back (note);
+            continue;
+        }
+        // A melisma note is entered and left by quick steps; slides and vibrato
+        // approach their extremes gradually.
+        const auto steepEdges = [&midi] (std::size_t a, std::size_t b)
+        {
+            const double level = medianOf (midi, a, b);
+            const auto stepNear = [&midi, level] (std::size_t from, std::size_t to)
+            {
+                for (std::size_t k = from; k < to; ++k)
+                {
+                    if (std::abs (midi[k] - level) >= quickStepSemitones)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            // The steps may lie just outside this note (in its neighbours), so
+            // look across the whole voiced region; its own ends count as steps.
+            const bool left = a == 0 || stepNear (a > quickStepFrames ? a - quickStepFrames : 0, a);
+            const bool right = b >= midi.size() || stepNear (b, std::min (midi.size(), b + quickStepFrames));
+            return left && right;
+        };
+
+        // Pitch of the note without a candidate plateau [a, b).
+        const auto restMedian = [&midi, &note] (std::size_t a, std::size_t b)
+        {
+            std::vector<double> rest (midi.begin() + static_cast<std::ptrdiff_t> (note.first),
+                                      midi.begin() + static_cast<std::ptrdiff_t> (a));
+            rest.insert (rest.end(), midi.begin() + static_cast<std::ptrdiff_t> (b),
+                         midi.begin() + static_cast<std::ptrdiff_t> (note.last));
+            return rest.empty() ? midi[a] : median (std::move (rest));
+        };
+
+        // Plateaus away from the centre, found greedily from left to right.
+        std::vector<Range> plateaus;
+        std::size_t i = note.first;
+        while (i < note.last)
+        {
+            double lo = midi[i];
+            double hi = midi[i];
+            std::size_t j = i + 1;
+            while (j < note.last && std::max (hi, midi[j]) - std::min (lo, midi[j]) <= bandSemitones)
+            {
+                lo = std::min (lo, midi[j]);
+                hi = std::max (hi, midi[j]);
+                ++j;
+            }
+            if (j - i >= minFrames
+                && std::abs (medianOf (midi, i, j) - restMedian (i, j)) >= std::max (splitSemitones, minStepSemitones)
+                && steepEdges (i, j))
+            {
+                plateaus.push_back ({i, j});
+                i = j;
+            }
+            else
+            {
+                ++i;
+            }
+        }
+        if (plateaus.empty())
+        {
+            result.push_back (note);
+            continue;
+        }
+
+        // Cut the note into its plateaus. The leftovers between them (glides,
+        // vibrato swings) join the neighbouring plateau closest in pitch, unless
+        // a leftover is long and clearly at a pitch of its own.
+        struct Piece
+        {
+            Range range;
+            bool plateau;
+        };
+        std::vector<Piece> pieces;
+        std::size_t start = note.first;
+        for (const auto& p : plateaus)
+        {
+            if (p.first > start)
+            {
+                pieces.push_back ({{start, p.first}, false});
+            }
+            pieces.push_back ({p, true});
+            start = p.last;
+        }
+        if (start < note.last)
+        {
+            pieces.push_back ({{start, note.last}, false});
+        }
+
+        std::vector<Range> merged;
+        for (std::size_t k = 0; k < pieces.size(); ++k)
+        {
+            const auto piece = pieces[k].range;
+            if (pieces[k].plateau)
+            {
+                merged.push_back (piece);
+                continue;
+            }
+            const double level = medianOf (midi, piece.first, piece.last);
+            const bool hasPrev = !merged.empty();
+            const bool hasNext = k + 1 < pieces.size();
+            const double dPrev =
+                hasPrev ? std::abs (level - medianOf (midi, merged.back().first, merged.back().last)) : 1e9;
+            const double dNext =
+                hasNext ? std::abs (level - medianOf (midi, pieces[k + 1].range.first, pieces[k + 1].range.last)) : 1e9;
+            const bool ownNote = piece.size() >= 2 * minFrames && dPrev >= splitSemitones && dNext >= splitSemitones;
+            if (ownNote || (!hasPrev && !hasNext))
+            {
+                merged.push_back (piece); // a real note the plateau search did not need to find
+            }
+            else if (hasPrev && (dPrev <= dNext || !hasNext))
+            {
+                merged.back().last = piece.last;
+            }
+            else
+            {
+                pieces[k + 1].range.first = piece.first; // the next piece absorbs this one
+            }
+        }
+        result.insert (result.end(), merged.begin(), merged.end());
+    }
+    notes = std::move (result);
+}
+
 /** Merges notes shorter than minFrames into their closest-in-pitch neighbour. */
 void mergeShortNotes (std::vector<Range>& notes, const std::vector<double>& midi, std::size_t minFrames)
 {
@@ -310,6 +493,8 @@ std::vector<model::Note> segmentNotes (const PitchTrack& track, const std::vecto
             }
         }
 
+        mergeShortNotes (notes, midi, minFrames);
+        splitAtPlateaus (notes, midi, settings.splitSemitones(), minFrames, trendRadius);
         mergeShortNotes (notes, midi, minFrames);
 
         for (const auto& r : notes)

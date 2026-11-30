@@ -102,6 +102,18 @@ TEST_CASE ("An unedited take renders bit-exactly to its source", "[core][synthes
     CHECK (out.samples == s.samples);
 }
 
+TEST_CASE ("An unedited legato take also renders bit-exactly", "[core][synthesis]")
+{
+    // Regression: adjacent notes used to get a 1 ms gap in the time map, which
+    // sent the whole take through PSOLA even without edits.
+    const auto s = ts::legatoMelody ({{57.0, 0.4}, {60.0, 0.4}, {62.0, 0.4}, {57.0, 0.5}});
+    const auto take = analyse (s);
+    REQUIRE (take.notes().size() == 4);
+    const auto out = renderTake (take);
+    REQUIRE (out.size() == s.samples.size());
+    CHECK (out.samples == s.samples);
+}
+
 TEST_CASE ("Pitch shift lands on the requested pitch", "[core][synthesis]")
 {
     // Issue #39: 220 Hz moved up 2 semitones must measure 246.9 Hz +- 3 cents.

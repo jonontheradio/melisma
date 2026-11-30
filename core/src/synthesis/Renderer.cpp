@@ -1,5 +1,7 @@
 #include "melisma/core/synthesis/Renderer.h"
 
+#include "melisma/core/synthesis/Vocoder.h"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -20,12 +22,20 @@ double hannHalf (double x) // x in [0, 1]: 1 at 0, 0 at 1
     return 0.5 * (1.0 + std::cos (std::numbers::pi * std::clamp (x, 0.0, 1.0)));
 }
 
+/** Regions are sorted by start (and do not nest): the ones that can matter
+    for `pos` start at the first region ending after pos - reach. */
+auto firstRelevant (const std::vector<std::pair<double, double>>& regions, double pos, double reach)
+{
+    return std::ranges::lower_bound (regions, pos - reach, {}, &std::pair<double, double>::second);
+}
+
 /** Weight 0..1 of being inside a set of regions, with linear ramps of `fade` samples outside them. */
 double regionWeight (const std::vector<std::pair<double, double>>& regions, double pos, double fade)
 {
     double w = 0.0;
-    for (const auto& [a, b] : regions)
+    for (auto it = firstRelevant (regions, pos, fade); it != regions.end() && it->first <= pos + fade; ++it)
     {
+        const auto [a, b] = *it;
         if (pos >= a && pos < b)
         {
             return 1.0;
@@ -35,13 +45,15 @@ double regionWeight (const std::vector<std::pair<double, double>>& regions, doub
     }
     return std::max (0.0, w);
 }
+
 /** Weight 0..1 that rises linearly over `fade` samples from the edges INTO
     each region: 0 outside, 1 well inside. Grains near the ends of a voiced
     run are incomplete, so the crossfade to unvoiced happens inside it. */
 double insideWeight (const std::vector<std::pair<double, double>>& regions, double pos, double fade)
 {
-    for (const auto& [a, b] : regions)
+    for (auto it = firstRelevant (regions, pos, 0.0); it != regions.end() && it->first <= pos; ++it)
     {
+        const auto [a, b] = *it;
         if (pos >= a && pos < b)
         {
             return std::clamp (std::min (pos - a, b - pos) / fade, 0.0, 1.0);
@@ -58,8 +70,10 @@ double amplitudeScale (double periodRatio)
 }
 } // namespace
 
-Renderer::Renderer (const model::Take& take)
+Renderer::Renderer (const model::Take& take, RenderSettings renderSettings)
     : source (take.source())
+    , track (take.pitch())
+    , settings (renderSettings)
     , marks (take.pitchMarks().positions)
     , rate (take.source().sampleRate)
     , map (TimeMap::fromTake (take))
@@ -135,6 +149,8 @@ Renderer::Renderer (const model::Take& take)
             double t = map.sourceToOutput (firstSource / rate) * rate;
             const double tEnd = map.sourceToOutput (lastSource / rate) * rate;
             voicedOutputRegions.emplace_back (t - period (runStart), tEnd + period (runEnd - 1));
+            voicedSourceRuns.emplace_back ((firstSource - period (runStart)) / rate,
+                                           (lastSource + period (runEnd - 1)) / rate);
 
             std::size_t j = runStart;
             while (t <= tEnd)
@@ -191,6 +207,16 @@ void Renderer::renderVoiced (std::size_t first, std::span<float> out, std::span<
     const auto hi = lo + static_cast<double> (out.size());
     const double maxGrain = 2.0 * maxPeriodSeconds * rate;
 
+    if (settings.algorithm == Algorithm::vocoder)
+    {
+        for (std::size_t i = 0; i < out.size(); ++i)
+        {
+            weight[i] = static_cast<float> (
+                insideWeight (voicedOutputRegions, lo + static_cast<double> (i), crossfadeSeconds * rate * 0.5));
+        }
+        return; // the voiced signal comes from renderVocoded
+    }
+
     // Synthesis marks are sorted by position: skip the ones far before the range.
     auto it = std::ranges::lower_bound (synthesisMarks, lo - maxGrain, {}, &SynthesisMark::outputPosition);
     for (; it != synthesisMarks.end() && it->outputPosition < hi + maxGrain; ++it)
@@ -227,6 +253,39 @@ void Renderer::renderVoiced (std::size_t first, std::span<float> out, std::span<
     {
         weight[i] = static_cast<float> (
             insideWeight (voicedOutputRegions, lo + static_cast<double> (i), crossfadeSeconds * rate * 0.5));
+    }
+}
+
+void Renderer::renderVocoded (std::size_t first, std::span<float> out) const
+{
+    const auto lo = static_cast<double> (first);
+    const auto hi = lo + static_cast<double> (out.size());
+    for (std::size_t r = 0; r < voicedOutputRegions.size(); ++r)
+    {
+        const auto [a, b] = voicedOutputRegions[r];
+        if (b <= lo || a >= hi)
+        {
+            continue;
+        }
+        const auto start = static_cast<std::size_t> (std::max (0.0, std::floor (a)));
+        auto it = vocoderCache.find (r);
+        if (it == vocoderCache.end())
+        {
+            const auto [s0, s1] = voicedSourceRuns[r];
+            it = vocoderCache
+                     .emplace (r, vocode (source, track, map, changes, s0, s1, static_cast<double> (start) / rate,
+                                          std::ceil (b) / rate))
+                     .first;
+        }
+        const auto& run = it->second;
+        for (std::size_t i = 0; i < out.size(); ++i)
+        {
+            const std::size_t o = first + i;
+            if (o >= start && o - start < run.size())
+            {
+                out[i] = run[o - start];
+            }
+        }
     }
 }
 
@@ -285,6 +344,10 @@ void Renderer::render (std::size_t firstSample, std::span<float> out) const
     }
     if (anyProcessing)
     {
+        if (settings.algorithm == Algorithm::vocoder)
+        {
+            renderVocoded (firstSample, voiced);
+        }
         renderVoiced (firstSample, voiced, voicedWeight);
         renderUnvoiced (firstSample, unvoiced);
     }
@@ -324,8 +387,8 @@ audio::MonoAudio Renderer::renderAll() const
     return out;
 }
 
-audio::MonoAudio renderTake (const model::Take& take)
+audio::MonoAudio renderTake (const model::Take& take, RenderSettings settings)
 {
-    return Renderer (take).renderAll();
+    return Renderer (take, settings).renderAll();
 }
 } // namespace melisma::synthesis
