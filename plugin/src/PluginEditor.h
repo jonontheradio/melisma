@@ -5,6 +5,7 @@
 #include "MelismaLookAndFeel.h"
 #include "PianoRoll.h"
 #include "PluginProcessor.h"
+#include "VoicesPanel.h"
 
 #include <array>
 #include <memory>
@@ -14,7 +15,7 @@ namespace melisma::plugin
 /** Main window.
       header   : brand, transport (capture, open, play, loop, A/B), status, history, export
       toolbar  : editing tools, snap, key and scale, A4, engine
-      side     : note inspector and correction macro (cards)
+      side     : note inspector, and a card with two tabs: correction macro / voices
       centre   : piano roll */
 class MelismaEditor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -46,6 +47,7 @@ private:
     void restoreSettings();
     void saveSettings();
     void selectTool (ui::PianoRoll::Tool tool);
+    void showLowerTab (bool voices);
     juce::String captureStatus() const;
 
     // Layout regions (computed in resized, used by paint).
@@ -87,6 +89,11 @@ private:
     juce::Slider correctDriftSlider;
     ui::IconButton correctButton{"Move the selected notes (or all) towards the scale and flatten their drift",
                                  ui::icons::Icon::wand, "Correct"};
+
+    // Lower card tabs and the voices panel.
+    juce::TextButton correctionTab{"Correction"};
+    juce::TextButton voicesTab{"Voices"};
+    ui::VoicesPanel voicesPanel;
 
     std::unique_ptr<juce::FileChooser> chooser;
     bool fileDragOver = false;

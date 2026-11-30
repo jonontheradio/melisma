@@ -41,7 +41,8 @@ target_sources(melisma_core
         src/synthesis/Renderer.cpp
         src/synthesis/TargetPitch.cpp
         src/synthesis/TimeMap.cpp
-        src/synthesis/Vocoder.cpp)
+        src/synthesis/Vocoder.cpp
+        src/synthesis/Voices.cpp)
 
 target_include_directories(melisma_core
     PUBLIC

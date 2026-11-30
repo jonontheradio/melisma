@@ -47,6 +47,7 @@ Todo ello se renderiza sin destruir el audio original: el audio fuente nunca se 
 - **v2: vocoder (WORLD o similar)**. Separa envolvente espectral, f0 y aperiodicidad, lo que permite mover formantes de forma independiente y aguantar cambios grandes de tono.
 - Las partes sin voz (consonantes) se copian tal cual, o solo se estiran en el tiempo.
 - El render es **incremental**: al editar una nota solo se recalcula esa zona, con fundidos en los bordes.
+- **Voces extra** (`Voices`): dobles y armonías generados a partir de la propia toma. Cada voz es una copia de las notas con su tono cambiado: un doble con pequeñas variaciones aleatorias de tono, deriva y vibrato, o una armonía a N grados de la escala. Mantiene la misma temporización que la voz principal y se le añade un retardo de 4–20 ms que varía lentamente, para que no suene clonada. Las voces se renderizan en segundo plano tras cada edición y se mezclan en estéreo con su nivel y su panorama.
 
 ### 2.4 Interfaz (`ui`)
 - Piano roll vertical con teclas a la izquierda, rejilla de tiempo arriba y regla de escala.
@@ -110,6 +111,16 @@ melisma/
 | Corrección de deriva | 0 – 100 % | Aplana las desviaciones lentas dentro de la nota |
 | Conservar vibrato | sí | Excluye el vibrato de la corrección de deriva |
 | Tiempo de transición | 30 ms | Suavidad del paso de una nota a la siguiente |
+
+### Voces extra (dobles y armonías)
+| Opción | Por defecto | Qué hace |
+|---|---|---|
+| Voces | 2, apagadas | Voz 1: doble a la izquierda; voz 2: tercera arriba a la derecha |
+| Qué canta | doble / 3ª arriba | Doble, o 3ª, 4ª, 5ª, 6ª u octava (arriba o abajo) dentro de la tonalidad elegida |
+| Nivel | −6 / −9 dB | Volumen de la voz |
+| Panorama | izquierda / derecha | Posición estéreo |
+| Desafinación | 8 / 4 cents | Variación aleatoria de tono por nota (humanización) |
+| Retardo | 18 / 10 ms | Retraso respecto a la voz principal, variando lentamente |
 
 ### Por nota (editables con herramientas)
 Tono (cents), deriva (%), vibrato (%), formantes (semitonos), ganancia (dB), inicio, duración, tiempo de ataque.

@@ -41,6 +41,7 @@ add_executable(melisma_tests
     core/synthesis/RendererTests.cpp
     core/synthesis/TimeMapTests.cpp
     core/synthesis/VocoderTests.cpp
+    core/synthesis/VoicesTests.cpp
     core/VersionTests.cpp
     support/TestSignalsTests.cpp)
 

@@ -310,6 +310,20 @@ TEST_CASE ("Plugin: the editor builds, shows a take and its inspector", "[plugin
         out.deleteFile();
         juce::FileOutputStream stream (out);
         juce::PNGImageFormat().writeImageToStream (image, stream);
+
+        // The same window with the Voices tab.
+        for (auto* child : editor->getChildren())
+        {
+            if (auto* tab = dynamic_cast<juce::TextButton*> (child); tab != nullptr && tab->getButtonText() == "Voices")
+            {
+                tab->setToggleState (true, juce::sendNotificationSync);
+            }
+        }
+        const auto voicesImage = editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f);
+        const juce::File voicesOut (juce::File (dir).getChildFile ("editor-voices.png"));
+        voicesOut.deleteFile();
+        juce::FileOutputStream voicesStream (voicesOut);
+        juce::PNGImageFormat().writeImageToStream (voicesImage, voicesStream);
     }
     REQUIRE (waitFor (
         [&p]
@@ -586,5 +600,76 @@ TEST_CASE ("Plugin: switching the engine re-renders and is saved", "[plugin][eng
     q.prepareToPlay (44100.0, 512);
     q.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
     CHECK (q.renderAlgorithm() == melisma::synthesis::Algorithm::vocoder);
+    file.deleteFile();
+}
+
+TEST_CASE ("Plugin: doubles and harmonies are rendered, mixed in stereo and saved", "[plugin][voices]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    const auto signal = ts::melody ({{60.0, 0.5}, {64.0, 0.5}}, true, 0.12);
+    const auto file = writeTestFile (signal);
+
+    MelismaProcessor p;
+    p.setPlayConfigDetails (2, 2, 44100.0, 512);
+    p.prepareToPlay (44100.0, 512);
+    REQUIRE (p.loadFile (file).isEmpty());
+    REQUIRE (waitFor ([&p] { return analysed (p); }));
+
+    melisma::music::Tuning cMajor;
+    cMajor.scale.type = melisma::music::ScaleType::major;
+    p.setTuning (cMajor);
+    auto voices = p.voices();
+    voices[1].enabled = true; // third above, panned right
+    voices[1].pan = 1.0;
+    p.setVoices (voices);
+    p.runBackgroundTasks();
+    REQUIRE (p.isRenderingVoices());
+    REQUIRE (waitFor (
+        [&p]
+        {
+            p.runBackgroundTasks();
+            return !p.isRenderingVoices();
+        }));
+
+    // Left = the lead alone (the voice is hard right), right = lead + harmony.
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    p.seek (0.0);
+    p.setPlaying (true);
+    double leftError = 0.0;
+    double rightDifference = 0.0;
+    for (int b = 0; b < 40; ++b)
+    {
+        buffer.clear();
+        p.processBlock (buffer, midi);
+        for (int i = 0; i < 512; ++i)
+        {
+            const auto k = (static_cast<std::size_t> (b) * 512) + static_cast<std::size_t> (i);
+            leftError =
+                std::max (leftError, static_cast<double> (std::abs (buffer.getSample (0, i) - signal.samples[k])));
+            rightDifference += std::abs (buffer.getSample (1, i) - buffer.getSample (0, i));
+        }
+    }
+    CHECK (leftError < 1.0e-6);
+    CHECK (rightDifference > 10.0);
+
+    // Saved with the project.
+    juce::MemoryBlock state;
+    p.getStateInformation (state);
+    MelismaProcessor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (restored.voices() == voices);
+    CHECK (restored.tuning().scale == cMajor.scale);
+
+    // Turning every voice off removes them.
+    voices[1].enabled = false;
+    p.setVoices (voices);
+    p.runBackgroundTasks();
+    p.seek (0.0);
+    p.setPlaying (true);
+    buffer.clear();
+    p.processBlock (buffer, midi);
+    CHECK (same (buffer.getSample (1, 300), buffer.getSample (0, 300)));
+
     file.deleteFile();
 }
