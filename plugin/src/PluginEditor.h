@@ -46,6 +46,9 @@ private:
     void updateTuning();
     void detectKey();
     void applyCorrection();
+    void applyQuantize();
+    /** The selected notes, or all of them when nothing is selected. */
+    std::vector<model::NoteId> targetNotes();
     void captureAgain();
     void showTake();
     void restoreSettings();
@@ -95,6 +98,10 @@ private:
     juce::Slider correctDriftSlider;
     ui::IconButton correctButton{"Move the selected notes (or all) towards the scale and flatten their drift",
                                  ui::icons::Icon::wand, "Correct"};
+    juce::Slider quantizeSlider;
+    juce::ComboBox gridBox;
+    ui::IconButton quantizeButton{"Move the starts of the selected notes (or all) towards the host's beat grid",
+                                  ui::icons::Icon::quantize, "Quantize"};
 
     // Lower card tabs and the voices panel.
     juce::TextButton correctionTab{"Correction"};
