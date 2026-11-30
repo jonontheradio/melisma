@@ -7,7 +7,8 @@ namespace melisma::synthesis
 {
 namespace
 {
-constexpr double minGapSeconds = 0.001; // keeps the map strictly increasing
+constexpr double minGapSeconds = 0.001;  // smallest take
+constexpr double anchorEpsilon = 1.0e-9; // keeps the map strictly increasing
 
 double interpolate (const std::vector<TimeMap::Anchor>& pts, double x, bool fromSource)
 {
@@ -49,16 +50,26 @@ TimeMap TimeMap::fromTake (const model::Take& take)
     // between notes absorb edits first, neighbours are never squeezed.
     std::vector<Anchor> pts{{0.0, 0.0}};
     double push = 0.0;
+    const auto addAnchor = [&pts] (double source, double output)
+    {
+        const auto& prev = pts.back();
+        if (std::abs (source - prev.source) < anchorEpsilon && std::abs (output - prev.output) < anchorEpsilon)
+        {
+            return; // adjacent notes share their boundary: no extra anchor
+        }
+        // Keep both coordinates strictly increasing (a note moved later right
+        // after its neighbour opens a tiny gap rather than folding time back).
+        pts.push_back (
+            {std::max (source, prev.source + anchorEpsilon), std::max (output, prev.output + anchorEpsilon)});
+    };
+
     for (const auto& note : take.notes())
     {
-        const double sourceStart = std::max (note.startSeconds, pts.back().source + minGapSeconds);
-        const double sourceEnd = std::max (note.endSeconds, sourceStart + minGapSeconds);
         const double wantedStart = note.editedStartSeconds() + push;
-        const double outputStart = std::max (wantedStart, pts.back().output + minGapSeconds);
+        const double outputStart = std::max (wantedStart, pts.back().output);
         push += outputStart - wantedStart;
-        const double outputEnd = std::max (note.editedEndSeconds() + push, outputStart + minGapSeconds);
-        pts.push_back ({sourceStart, outputStart});
-        pts.push_back ({sourceEnd, outputEnd});
+        addAnchor (note.startSeconds, outputStart);
+        addAnchor (note.endSeconds, note.editedEndSeconds() + push);
     }
     const auto& last = pts.back();
     const double tail = std::max (minGapSeconds, duration - last.source);

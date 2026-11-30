@@ -20,12 +20,20 @@ double hannHalf (double x) // x in [0, 1]: 1 at 0, 0 at 1
     return 0.5 * (1.0 + std::cos (std::numbers::pi * std::clamp (x, 0.0, 1.0)));
 }
 
+/** Regions are sorted by start (and do not nest): the ones that can matter
+    for `pos` start at the first region ending after pos - reach. */
+auto firstRelevant (const std::vector<std::pair<double, double>>& regions, double pos, double reach)
+{
+    return std::ranges::lower_bound (regions, pos - reach, {}, &std::pair<double, double>::second);
+}
+
 /** Weight 0..1 of being inside a set of regions, with linear ramps of `fade` samples outside them. */
 double regionWeight (const std::vector<std::pair<double, double>>& regions, double pos, double fade)
 {
     double w = 0.0;
-    for (const auto& [a, b] : regions)
+    for (auto it = firstRelevant (regions, pos, fade); it != regions.end() && it->first <= pos + fade; ++it)
     {
+        const auto [a, b] = *it;
         if (pos >= a && pos < b)
         {
             return 1.0;
@@ -35,13 +43,15 @@ double regionWeight (const std::vector<std::pair<double, double>>& regions, doub
     }
     return std::max (0.0, w);
 }
+
 /** Weight 0..1 that rises linearly over `fade` samples from the edges INTO
     each region: 0 outside, 1 well inside. Grains near the ends of a voiced
     run are incomplete, so the crossfade to unvoiced happens inside it. */
 double insideWeight (const std::vector<std::pair<double, double>>& regions, double pos, double fade)
 {
-    for (const auto& [a, b] : regions)
+    for (auto it = firstRelevant (regions, pos, 0.0); it != regions.end() && it->first <= pos; ++it)
     {
+        const auto [a, b] = *it;
         if (pos >= a && pos < b)
         {
             return std::clamp (std::min (pos - a, b - pos) / fade, 0.0, 1.0);

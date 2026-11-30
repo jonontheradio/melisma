@@ -8,6 +8,8 @@ namespace melisma::analysis
 {
 namespace
 {
+constexpr double minMarkLevel = 0.1; // relative to the region's strongest peak
+
 /** Zero-phase (forward + backward) 2nd-order Butterworth low-pass. Keeps the
     fundamental and first harmonics, removes formant ringing that would make
     several peaks per cycle compete. */
@@ -118,6 +120,9 @@ PitchMarks detectPitchMarks (const audio::MonoAudio& audio, const PitchTrack& tr
         }
         const double polarity = maxPos >= maxNeg ? 1.0 : -1.0;
         const auto value = [&smooth, polarity] (std::size_t s) { return polarity * smooth[s]; };
+        // Cycles quieter than this (fade-ins, the edge of the analysis window
+        // reaching into silence) carry no useful pitch period: no mark there.
+        const double minPeak = minMarkLevel * std::max (maxPos, maxNeg);
 
         const auto peakIn = [&value] (std::size_t from, std::size_t to)
         {
@@ -136,7 +141,10 @@ PitchMarks detectPitchMarks (const audio::MonoAudio& audio, const PitchTrack& tr
         const double firstPeriod = sr / f0At (track, regionStart, sr, firstFrame, lastFrame);
         std::size_t mark =
             peakIn (regionStart, std::min (regionEnd, regionStart + static_cast<std::size_t> (firstPeriod) + 1));
-        marks.positions.push_back (mark);
+        if (value (mark) >= minPeak)
+        {
+            marks.positions.push_back (mark);
+        }
 
         // Next marks: one period later, searched within +-25% of a period.
         while (true)
@@ -151,7 +159,10 @@ PitchMarks detectPitchMarks (const audio::MonoAudio& audio, const PitchTrack& tr
                 break;
             }
             mark = peakIn (from, to);
-            marks.positions.push_back (mark);
+            if (value (mark) >= minPeak)
+            {
+                marks.positions.push_back (mark);
+            }
         }
     }
     return marks;
