@@ -27,6 +27,7 @@ enum class Icon : std::uint8_t
     splitTool,
     compare,
     wand,
+    midi,
 };
 
 /** Path of an icon. Filled icons are closed shapes; stroked ones are lines

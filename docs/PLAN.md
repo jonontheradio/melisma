@@ -122,6 +122,15 @@ melisma/
 | Desafinación | 8 / 4 cents | Variación aleatoria de tono por nota (humanización) |
 | Retardo | 18 / 10 ms | Retraso respecto a la voz principal, variando lentamente |
 
+### Exportar a MIDI
+Botón **MIDI** en la cabecera: **arrástralo** a una pista MIDI de Ableton para crear un clip con la melodía, o haz **clic** para guardar un `.mid`.
+| Opción | Valor | Qué hace |
+|---|---|---|
+| Tono | redondeado al semitono | Tono editado de cada nota, sobre la rejilla del A4 elegido |
+| Tiempo | temporización editada | Al tempo y compás del host, y desplazado dentro del compás como la toma: soltado en una línea de compás, cuadra |
+| Velocidad | según el nivel | La nota más fuerte da 112, y cada dB por debajo resta 2,5 (la ganancia editada cuenta) |
+| Notas silenciadas | — | No se exportan |
+
 ### Por nota (editables con herramientas)
 Tono (cents), deriva (%), vibrato (%), formantes (semitonos), ganancia (dB), inicio, duración, tiempo de ataque.
 
