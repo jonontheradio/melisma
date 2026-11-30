@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <utility>
 
 namespace melisma::plugin
@@ -90,6 +91,8 @@ void MelismaProcessor::armCapture()
     renderedAudio.reset();
     renderedEdits.clear();
     renderedMap = synthesis::TimeMap{};
+    voicesJob.reset();
+    voicesAudio.reset();
     fileName.clear();
     publishPlayback();
 
@@ -127,6 +130,8 @@ void MelismaProcessor::startAnalysis (audio::MonoAudio audio, const juce::String
     setPlaying (false);
     seek (0.0);
     renderJob.reset();
+    voicesJob.reset();
+    voicesAudio.reset();
     take.reset();
     originalAudio = std::make_shared<const audio::MonoAudio> (std::move (audio));
     renderedAudio = originalAudio;
@@ -157,6 +162,7 @@ void MelismaProcessor::notifyEdited()
     {
         return;
     }
+    voicesDirty = true;
     if (renderJob != nullptr)
     {
         editedDuringRender = true; // re-render when the current job ends
@@ -196,6 +202,51 @@ void MelismaProcessor::setRenderAlgorithm (synthesis::Algorithm algorithm)
     }
 }
 
+void MelismaProcessor::setVoices (const synthesis::VoiceStack& newVoices)
+{
+    if (newVoices == voiceStack)
+    {
+        return;
+    }
+    voiceStack = newVoices;
+    voicesDirty = true;
+}
+
+void MelismaProcessor::setTuning (const music::Tuning& newTuning)
+{
+    if (std::equal_to<double>{}(newTuning.referenceHz, voiceTuning.referenceHz) && newTuning.scale == voiceTuning.scale)
+    {
+        return;
+    }
+    voiceTuning = newTuning;
+    voicesDirty = synthesis::anyVoiceEnabled (voiceStack) || voicesDirty;
+}
+
+void MelismaProcessor::updateVoices()
+{
+    if (voicesJob != nullptr && voicesJob->isFinished())
+    {
+        voicesAudio = voicesJob->takeResult();
+        voicesJob.reset();
+        publishPlayback();
+    }
+    if (!voicesDirty || voicesJob != nullptr || take == nullptr)
+    {
+        return;
+    }
+    voicesDirty = false;
+    if (!synthesis::anyVoiceEnabled (voiceStack))
+    {
+        if (voicesAudio != nullptr)
+        {
+            voicesAudio.reset();
+            publishPlayback();
+        }
+        return;
+    }
+    voicesJob = std::make_unique<synthesis::VoicesJob> (*take, voiceStack, voiceTuning, renderSettings);
+}
+
 void MelismaProcessor::setBypassEdits (bool shouldBypass)
 {
     if (auto* p = apvts.getParameter ("bypassEdits"))
@@ -215,10 +266,12 @@ void MelismaProcessor::publishPlayback()
     const double sourcePos = playbackMap.outputToSource (playhead.load());
     auto rendered = renderedAudio;
     auto original = originalAudio;
+    auto extra = voicesAudio;
     {
         const juce::SpinLock::ScopedLockType lock (audioLock);
         std::swap (playRendered, rendered);
         std::swap (playOriginal, original);
+        std::swap (playVoices, extra);
     }
     // `rendered` and `original` now hold the previous buffers; if they were the
     // last owners they are freed here, on the message thread.
@@ -284,6 +337,7 @@ void MelismaProcessor::timerCallback()
             publishPlayback();
             state = CaptureState::ready;
             newTakeReady = true;
+            voicesDirty = true;
         }
     }
 
@@ -299,6 +353,8 @@ void MelismaProcessor::timerCallback()
             startRender();
         }
     }
+
+    updateVoices();
 }
 
 // ---- Transport -----------------------------------------------------------------
@@ -443,6 +499,37 @@ void MelismaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                                                   : mix * edited + (1.0f - mix) * sampleAtPosition (*original, pos);
     };
 
+    // Extra voices (only when they match the render's timeline).
+    const synthesis::StereoAudio* extra = bypass ? nullptr : playVoices.get();
+    if (extra != nullptr && extra->left.size() != main->size())
+    {
+        extra = nullptr; // rendered for an older timeline: wait for the new one
+    }
+    const int numChannels = buffer.getNumChannels();
+    const auto writeFrame = [&buffer, &valueAtPosition, extra, mix, numChannels] (int index, double pos)
+    {
+        const float v = valueAtPosition (pos);
+        if (extra == nullptr)
+        {
+            for (int ch = 0; ch < numChannels; ++ch)
+            {
+                buffer.setSample (ch, index, v);
+            }
+            return;
+        }
+        const float left = mix * sampleAtPosition (extra->left, pos);
+        const float right = mix * sampleAtPosition (extra->right, pos);
+        if (numChannels == 1)
+        {
+            buffer.setSample (0, index, v + 0.5f * (left + right));
+            return;
+        }
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            buffer.setSample (ch, index, v + (ch % 2 == 0 ? left : right));
+        }
+    };
+
     // ---- The host drives playback: play the take where it lies on the timeline ----
     if (isHostPlaying && hasTimeline)
     {
@@ -455,11 +542,7 @@ void MelismaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             {
                 continue; // outside the take: the track's own audio goes through
             }
-            const float v = valueAtPosition (t * main->sampleRate);
-            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-            {
-                buffer.setSample (ch, i, v);
-            }
+            writeFrame (i, t * main->sampleRate);
         }
         playhead.store (start + static_cast<double> (numSamples) / deviceRate);
         return;
@@ -478,7 +561,6 @@ void MelismaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     const double step = main->sampleRate / deviceRate;
     const auto length = static_cast<double> (main->size());
-    auto* out = buffer.getWritePointer (0);
     for (int i = 0; i < numSamples; ++i)
     {
         if (readPosition >= length - 1.0)
@@ -491,12 +573,8 @@ void MelismaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             }
             readPosition = 0.0;
         }
-        out[i] = valueAtPosition (readPosition);
+        writeFrame (i, readPosition);
         readPosition += step;
-    }
-    for (int ch = 1; ch < buffer.getNumChannels(); ++ch)
-    {
-        buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
     }
     playhead.store (readPosition / main->sampleRate);
 }
@@ -520,6 +598,7 @@ void MelismaProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.appendChild (apvts.copyState(), nullptr);
     tree.appendChild (settings.createCopy(), nullptr);
     tree.setProperty ("algorithm", static_cast<int> (renderSettings.algorithm), nullptr);
+    tree.appendChild (voicesState(), nullptr);
 
     if (take != nullptr && originalAudio != nullptr)
     {
@@ -559,6 +638,66 @@ void MelismaProcessor::setStateInformation (const void* data, int sizeInBytes)
         });
 }
 
+juce::ValueTree MelismaProcessor::voicesState() const
+{
+    juce::ValueTree node{"Voices"};
+    node.setProperty ("root", voiceTuning.scale.root, nullptr);
+    node.setProperty ("scale", static_cast<int> (voiceTuning.scale.type), nullptr);
+    node.setProperty ("mask", static_cast<int> (voiceTuning.scale.customMask), nullptr);
+    node.setProperty ("referenceHz", voiceTuning.referenceHz, nullptr);
+    for (const auto& v : voiceStack)
+    {
+        juce::ValueTree voice{"Voice"};
+        voice.setProperty ("enabled", v.enabled, nullptr);
+        voice.setProperty ("type", static_cast<int> (v.type), nullptr);
+        voice.setProperty ("steps", v.scaleSteps, nullptr);
+        voice.setProperty ("detune", v.detuneCents, nullptr);
+        voice.setProperty ("timing", v.timingMs, nullptr);
+        voice.setProperty ("formant", v.formantSemitones, nullptr);
+        voice.setProperty ("gain", v.gainDb, nullptr);
+        voice.setProperty ("pan", v.pan, nullptr);
+        voice.setProperty ("seed", static_cast<int> (v.seed), nullptr);
+        node.appendChild (voice, nullptr);
+    }
+    return node;
+}
+
+void MelismaProcessor::restoreVoices (const juce::ValueTree& node)
+{
+    if (!node.isValid())
+    {
+        return;
+    }
+    music::Tuning t;
+    t.scale.root = std::clamp (static_cast<int> (node.getProperty ("root", 0)), 0, 11);
+    t.scale.type = static_cast<music::ScaleType> (
+        std::clamp (static_cast<int> (node.getProperty ("scale", 0)), 0, static_cast<int> (music::ScaleType::custom)));
+    t.scale.customMask =
+        static_cast<std::uint16_t> (std::clamp (static_cast<int> (node.getProperty ("mask", 0xFFF)), 0, 0xFFF));
+    t.referenceHz = node.getProperty ("referenceHz", 440.0);
+    voiceTuning = t;
+
+    auto stack = synthesis::defaultVoices();
+    for (std::size_t i = 0; i < stack.size() && std::cmp_less (i, node.getNumChildren()); ++i)
+    {
+        const auto voice = node.getChild (static_cast<int> (i));
+        auto& v = stack[i];
+        v.enabled = voice.getProperty ("enabled", v.enabled);
+        v.type = static_cast<int> (voice.getProperty ("type", 0)) == static_cast<int> (synthesis::VoiceType::harmony)
+                     ? synthesis::VoiceType::harmony
+                     : synthesis::VoiceType::doubleTrack;
+        v.scaleSteps = std::clamp (static_cast<int> (voice.getProperty ("steps", v.scaleSteps)), -14, 14);
+        v.detuneCents = voice.getProperty ("detune", v.detuneCents);
+        v.timingMs = voice.getProperty ("timing", v.timingMs);
+        v.formantSemitones = voice.getProperty ("formant", v.formantSemitones);
+        v.gainDb = voice.getProperty ("gain", v.gainDb);
+        v.pan = std::clamp (static_cast<double> (voice.getProperty ("pan", v.pan)), -1.0, 1.0);
+        v.seed = static_cast<std::uint32_t> (static_cast<int> (voice.getProperty ("seed", static_cast<int> (v.seed))));
+    }
+    voiceStack = stack;
+    voicesDirty = true;
+}
+
 void MelismaProcessor::restoreState (const juce::ValueTree& tree)
 {
     if (const auto params = tree.getChildWithName (juce::Identifier (parametersType)); params.isValid())
@@ -574,6 +713,7 @@ void MelismaProcessor::restoreState (const juce::ValueTree& tree)
         static_cast<int> (tree.getProperty ("algorithm", 0)) == static_cast<int> (synthesis::Algorithm::vocoder)
             ? synthesis::Algorithm::vocoder
             : synthesis::Algorithm::psola;
+    restoreVoices (tree.getChildWithName ("Voices"));
 
     const auto* audioBlock = tree.getProperty ("audio").getBinaryData();
     if (audioBlock == nullptr)
@@ -613,6 +753,8 @@ void MelismaProcessor::restoreState (const juce::ValueTree& tree)
 
     job.reset();
     renderJob.reset();
+    voicesJob.reset();
+    voicesAudio.reset();
     originalAudio = std::make_shared<const audio::MonoAudio> (std::move (*audio));
     renderedAudio = originalAudio;
     renderedMap = synthesis::TimeMap (originalAudio->durationSeconds());

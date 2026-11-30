@@ -57,14 +57,32 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     addAndMakeVisible (pianoRoll);
     addAndMakeVisible (inspector);
 
-    for (auto* c : std::initializer_list<juce::Component*>{
-             &captureButton, &openButton, &playButton, &loopButton, &originalButton, &undoButton, &redoButton,
-             &fitButton, &exportButton, &status, &snapBox, &rootBox, &scaleBox, &detectKeyButton, &referenceSlider,
-             &engineBox, &correctPitchSlider, &correctDriftSlider, &correctButton})
+    for (auto* c : std::initializer_list<juce::Component*>{&captureButton,
+                                                           &openButton,
+                                                           &playButton,
+                                                           &loopButton,
+                                                           &originalButton,
+                                                           &undoButton,
+                                                           &redoButton,
+                                                           &fitButton,
+                                                           &exportButton,
+                                                           &status,
+                                                           &snapBox,
+                                                           &rootBox,
+                                                           &scaleBox,
+                                                           &detectKeyButton,
+                                                           &referenceSlider,
+                                                           &engineBox,
+                                                           &correctPitchSlider,
+                                                           &correctDriftSlider,
+                                                           &correctButton,
+                                                           &correctionTab,
+                                                           &voicesTab})
     {
         addAndMakeVisible (c);
     }
     addChildComponent (progressBar);
+    addChildComponent (voicesPanel);
 
     // ---- Header ----
     captureButton.setOnColour (ui::theme::record);
@@ -164,6 +182,18 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     correctButton.setPrimary (true);
     correctButton.onClick = [this] { applyCorrection(); };
 
+    // ---- Lower card tabs: correction / voices ----
+    for (auto* tab : {&correctionTab, &voicesTab})
+    {
+        tab->setRadioGroupId (2);
+        tab->setClickingTogglesState (true);
+    }
+    correctionTab.onClick = [this] { showLowerTab (false); };
+    voicesTab.onClick = [this] { showLowerTab (true); };
+    voicesTab.setTooltip ("Doubles and harmonies generated from the take");
+    voicesPanel.setVoices (melismaProcessor.voices());
+    voicesPanel.onChange = [this] (const synthesis::VoiceStack& v) { melismaProcessor.setVoices (v); };
+
     // ---- Piano roll ----
     pianoRoll.onEdit = [this]
     {
@@ -183,6 +213,7 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     setResizable (true, true);
     setResizeLimits (1240, 560, 3200, 2000);
     restoreSettings();
+    showLowerTab (static_cast<bool> (melismaProcessor.editorSettings().getProperty ("voicesTab", false)));
     if (melismaProcessor.currentTake() != nullptr)
     {
         showTake();
@@ -242,7 +273,7 @@ void MelismaEditor::paint (juce::Graphics& g)
 
     // Side cards.
     drawCard (g, inspectorCard, "Note");
-    drawCard (g, correctionCard, "Correction");
+    drawCard (g, correctionCard, {});
     g.setColour (theme::textDim);
     g.setFont (theme::font (12.5f));
     const auto labelFor = [&] (const juce::Slider& s, const char* text)
@@ -250,15 +281,18 @@ void MelismaEditor::paint (juce::Graphics& g)
         g.drawText (text, s.getBounds().withX (correctionCard.getX() + 14).withWidth (60),
                     juce::Justification::centredLeft);
     };
-    labelFor (correctPitchSlider, "Pitch");
     g.drawText ("A4", referenceSlider.getBounds().withX (referenceSlider.getX() - 26).withWidth (24),
                 juce::Justification::centredRight);
-    labelFor (correctDriftSlider, "Drift");
-    g.setColour (theme::textFaint);
-    g.setFont (theme::font (11.5f));
-    g.drawFittedText ("Applies to the selected notes, or to all of them if none is selected.",
-                      correctionCard.reduced (14, 0).withTop (correctButton.getBottom() + 6).withHeight (30),
-                      juce::Justification::topLeft, 2);
+    if (correctButton.isVisible())
+    {
+        labelFor (correctPitchSlider, "Pitch");
+        labelFor (correctDriftSlider, "Drift");
+        g.setColour (theme::textFaint);
+        g.setFont (theme::font (11.5f));
+        g.drawFittedText ("Applies to the selected notes, or to all of them if none is selected.",
+                          correctionCard.reduced (14, 0).withTop (correctButton.getBottom() + 6).withHeight (30),
+                          juce::Justification::topLeft, 2);
+    }
 
     if (fileDragOver)
     {
@@ -331,12 +365,18 @@ void MelismaEditor::resized()
     // ---- Side panel ----
     sideArea = area.removeFromRight (sideWidth);
     auto side = sideArea.reduced (12);
-    correctionCard = side.removeFromBottom (206);
+    correctionCard = side.removeFromBottom (214);
     side.removeFromBottom (12);
     inspectorCard = side;
     inspector.setBounds (inspectorCard.reduced (4, 24).withTrimmedBottom (-20));
 
-    auto card = correctionCard.reduced (14).withTrimmedTop (24);
+    auto card = correctionCard.reduced (14, 12);
+    auto tabs = card.removeFromTop (24);
+    correctionTab.setBounds (tabs.removeFromLeft (tabs.getWidth() / 2 - 2));
+    tabs.removeFromLeft (4);
+    voicesTab.setBounds (tabs);
+    card.removeFromTop (10);
+    voicesPanel.setBounds (card);
     correctPitchSlider.setBounds (card.removeFromTop (30).withTrimmedLeft (52));
     card.removeFromTop (6);
     correctDriftSlider.setBounds (card.removeFromTop (30).withTrimmedLeft (52));
@@ -350,6 +390,19 @@ void MelismaEditor::selectTool (ui::PianoRoll::Tool tool)
 {
     pianoRoll.setTool (tool);
     pianoRoll.grabKeyboardFocus();
+}
+
+void MelismaEditor::showLowerTab (bool voices)
+{
+    correctionTab.setToggleState (!voices, juce::dontSendNotification);
+    voicesTab.setToggleState (voices, juce::dontSendNotification);
+    for (auto* c : std::initializer_list<juce::Component*>{&correctPitchSlider, &correctDriftSlider, &correctButton})
+    {
+        c->setVisible (!voices);
+    }
+    voicesPanel.setVisible (voices);
+    melismaProcessor.editorSettings().setProperty ("voicesTab", voices, nullptr);
+    repaint();
 }
 
 void MelismaEditor::fileDragEnter (const juce::StringArray&, int, int)
@@ -394,6 +447,7 @@ void MelismaEditor::timerCallback()
 
     progress = melismaProcessor.analysisProgress();
     progressBar.setVisible (progress >= 0.0);
+    voicesPanel.setBusy (melismaProcessor.isRenderingVoices());
     if (const auto text = captureStatus(); text.isNotEmpty())
     {
         status.setText (text, juce::dontSendNotification);
@@ -577,6 +631,7 @@ void MelismaEditor::updateTuning()
     tuning.scale.root = rootBox.getSelectedId() - 1;
     tuning.scale.type = static_cast<music::ScaleType> (scaleBox.getSelectedId() - 1);
     pianoRoll.setTuning (tuning);
+    melismaProcessor.setTuning (tuning);
     saveSettings();
 }
 

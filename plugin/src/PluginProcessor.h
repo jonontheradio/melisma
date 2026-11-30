@@ -6,6 +6,7 @@
 #include <melisma/core/model/Take.h>
 #include <melisma/core/synthesis/RenderJob.h>
 #include <melisma/core/synthesis/TimeMap.h>
+#include <melisma/core/synthesis/Voices.h>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -69,6 +70,15 @@ public:
     /** Resynthesis engine for the whole take (re-renders everything). */
     void setRenderAlgorithm (synthesis::Algorithm algorithm);
     synthesis::Algorithm renderAlgorithm() const { return renderSettings.algorithm; }
+
+    /** Extra voices (doubles and harmonies) generated from the take. They are
+        rendered in the background after every edit and mixed in stereo. */
+    void setVoices (const synthesis::VoiceStack& newVoices);
+    const synthesis::VoiceStack& voices() const { return voiceStack; }
+    /** Key and reference the harmonies follow (set by the editor). */
+    void setTuning (const music::Tuning& newTuning);
+    const music::Tuning& tuning() const { return voiceTuning; }
+    bool isRenderingVoices() const { return voicesJob != nullptr; }
 
     void setBypassEdits (bool shouldBypass);
     bool isBypassingEdits() const;
@@ -145,6 +155,9 @@ private:
     void startRender();
     void publishPlayback();
     void restoreState (const juce::ValueTree& tree);
+    void updateVoices();
+    juce::ValueTree voicesState() const;
+    void restoreVoices (const juce::ValueTree& node);
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameters();
 
@@ -170,11 +183,17 @@ private:
     synthesis::RenderSettings renderSettings;
     bool editedDuringRender = false;
     std::unique_ptr<capture::CaptureBuffer> captureOwned;
+    synthesis::VoiceStack voiceStack = synthesis::defaultVoices();
+    music::Tuning voiceTuning;
+    std::unique_ptr<synthesis::VoicesJob> voicesJob;
+    std::shared_ptr<const synthesis::StereoAudio> voicesAudio;
+    bool voicesDirty = false;
 
     // ---- Shared with the audio thread (pointers swapped under the lock) ----
     juce::SpinLock audioLock;
     std::shared_ptr<const audio::MonoAudio> playRendered;
     std::shared_ptr<const audio::MonoAudio> playOriginal;
+    std::shared_ptr<const synthesis::StereoAudio> playVoices;
     capture::CaptureBuffer* captureBuffer = nullptr;
     std::atomic<bool> playing{false};
     std::atomic<bool> looping{false};
