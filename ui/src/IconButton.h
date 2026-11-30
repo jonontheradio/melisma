@@ -36,6 +36,13 @@ public:
         repaint();
     }
 
+    /** A ghost button has no fill until hovered or on (for buttons sitting on a segment). */
+    void setGhost (bool shouldBeGhost)
+    {
+        ghost = shouldBeGhost;
+        repaint();
+    }
+
     /** A primary button is always drawn in the accent colour (the main action of its area). */
     void setPrimary (bool shouldBePrimary)
     {
@@ -76,29 +83,40 @@ public:
     {
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
         const bool on = getToggleState() || (primary && isEnabled());
-        auto fill =
-            on ? onColour.withAlpha (highlighted ? 1.0f : 0.9f) : (highlighted ? theme::raisedHover : theme::raised);
+        // Borderless: icon-only buttons are transparent until hovered (they sit on a
+        // segment background); labelled ones have a soft fill.
+        juce::Colour fill = juce::Colours::transparentBlack;
+        if (on)
+        {
+            fill = onColour.withAlpha (highlighted ? 1.0f : 0.92f);
+        }
+        else if (highlighted && isEnabled())
+        {
+            fill = theme::raisedHover;
+        }
+        else if (label.isNotEmpty() && !ghost)
+        {
+            fill = theme::raised;
+        }
         if (down)
         {
-            fill = fill.brighter (0.1f);
+            fill = fill.isTransparent() ? theme::raisedHover : fill.brighter (0.08f);
         }
         g.setColour (fill);
         g.fillRoundedRectangle (bounds, theme::smallRadius);
-        if (!on)
-        {
-            g.setColour (theme::border);
-            g.drawRoundedRectangle (bounds, theme::smallRadius, 1.0f);
-        }
 
-        const auto iconColour = on ? juce::Colours::white : (isEnabled() ? theme::text : theme::textFaint);
-        auto area = bounds.reduced (6.0f);
+        const auto iconColour =
+            on ? juce::Colours::white
+               : (isEnabled() ? (highlighted ? theme::text : theme::text.withAlpha (0.82f)) : theme::textFaint);
+        const float pad = std::round (bounds.getHeight() * 0.22f);
+        auto area = bounds.reduced (label.isNotEmpty() ? 8.0f : pad, pad);
         if (label.isNotEmpty())
         {
             const auto iconArea = area.removeFromLeft (area.getHeight());
             icons::draw (g, icon, iconArea, iconColour);
             g.setColour (iconColour);
-            g.setFont (theme::font (13.0f));
-            g.drawText (label, area.withTrimmedLeft (6.0f), juce::Justification::centredLeft);
+            g.setFont (theme::font (13.0f, on));
+            g.drawText (label, area.withTrimmedLeft (7.0f), juce::Justification::centredLeft);
         }
         else
         {
@@ -112,5 +130,6 @@ private:
     juce::String label;
     juce::Colour onColour = theme::accent;
     bool primary = false;
+    bool ghost = false;
 };
 } // namespace melisma::ui

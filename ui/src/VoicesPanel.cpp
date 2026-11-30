@@ -32,6 +32,7 @@ VoicesPanel::VoicesPanel()
         auto& r = *rows[i];
         r.enable.setButtonText ("Voice " + juce::String (static_cast<int> (i) + 1));
         r.enable.setClickingTogglesState (true);
+        r.enable.setColour (juce::TextButton::buttonColourId, theme::raisedHover);
         r.enable.setTooltip ("Turn this voice on or off");
         r.enable.onClick = [this, i] { changed (i); };
 

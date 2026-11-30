@@ -42,10 +42,10 @@ void drawCard (juce::Graphics& g, juce::Rectangle<int> area, const juce::String&
     const auto r = area.toFloat();
     g.setColour (ui::theme::raised);
     g.fillRoundedRectangle (r, ui::theme::radius);
-    g.setColour (ui::theme::border);
+    g.setColour (ui::theme::border.withAlpha (0.7f));
     g.drawRoundedRectangle (r.reduced (0.5f), ui::theme::radius, 1.0f);
-    g.setColour (ui::theme::textDim);
-    g.setFont (ui::theme::font (11.0f, true));
+    g.setColour (ui::theme::textFaint);
+    g.setFont (ui::theme::font (10.5f, true));
     g.drawText (title.toUpperCase(), area.reduced (14, 10).removeFromTop (14), juce::Justification::topLeft);
 }
 } // namespace
@@ -90,6 +90,10 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     addChildComponent (voicesPanel);
 
     // ---- Header ----
+    for (auto* b : {&playButton, &loopButton, &originalButton, &undoButton, &redoButton, &fitButton})
+    {
+        b->setGhost (true);
+    }
     captureButton.setOnColour (ui::theme::record);
     captureButton.onClick = [this] { captureAgain(); };
     openButton.onClick = [this] { chooseFile(); };
@@ -118,6 +122,7 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
         toolButtons[i] = std::make_unique<ui::IconButton> (
             ui::PianoRoll::toolName (tool) + "  (" + juce::String (static_cast<int> (i) + 1) + ")", icon);
         toolButtons[i]->setRadioGroupId (1);
+        toolButtons[i]->setGhost (true);
         toolButtons[i]->setClickingTogglesState (true);
         toolButtons[i]->onClick = [this, t = tool] { selectTool (t); };
         addAndMakeVisible (*toolButtons[i]);
@@ -250,10 +255,46 @@ void MelismaEditor::paint (juce::Graphics& g)
     using namespace ui;
     g.fillAll (theme::panel);
 
-    // Header: brand.
-    g.setColour (theme::text);
-    g.setFont (theme::font (19.0f, true));
-    g.drawText ("Melisma", headerArea.withTrimmedLeft (16).withWidth (110), juce::Justification::centredLeft);
+    // Brand: a small mark and the name.
+    {
+        const auto mark = brandArea.withWidth (26).withSizeKeepingCentre (26, 26).toFloat();
+        g.setGradientFill (juce::ColourGradient (theme::accent, mark.getX(), mark.getY(), juce::Colour (0xffb57bff),
+                                                 mark.getRight(), mark.getBottom(), false));
+        g.fillRoundedRectangle (mark, 7.0f);
+        juce::Path wave;
+        const float w = mark.getWidth() - 10.0f;
+        for (int k = 0; k <= 24; ++k)
+        {
+            const float x = mark.getX() + 5.0f + w * static_cast<float> (k) / 24.0f;
+            const float y = mark.getCentreY()
+                            - 4.5f * std::sin (static_cast<float> (k) / 24.0f * 2.0f * juce::MathConstants<float>::pi);
+            if (k == 0)
+            {
+                wave.startNewSubPath (x, y);
+            }
+            else
+            {
+                wave.lineTo (x, y);
+            }
+        }
+        g.setColour (juce::Colours::white);
+        g.strokePath (wave, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (theme::text);
+        g.setFont (theme::font (17.0f, true));
+        g.drawText ("Melisma", brandArea.withTrimmedLeft (36), juce::Justification::centredLeft);
+    }
+
+    // Segments: groups of related buttons on one rounded background.
+    for (const auto& seg : {transportSegment, historySegment, toolsSegment})
+    {
+        if (!seg.isEmpty())
+        {
+            g.setColour (theme::segment);
+            g.fillRoundedRectangle (seg.toFloat(), theme::smallRadius + 3.0f);
+            g.setColour (theme::border.withAlpha (0.6f));
+            g.drawRoundedRectangle (seg.toFloat().reduced (0.5f), theme::smallRadius + 3.0f, 1.0f);
+        }
+    }
 
     // Status pill.
     if (!statusPill.isEmpty())
@@ -261,36 +302,28 @@ void MelismaEditor::paint (juce::Graphics& g)
         const auto pill = statusPill.toFloat();
         g.setColour (theme::background);
         g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
+        g.setColour (theme::border.withAlpha (0.6f));
+        g.drawRoundedRectangle (pill.reduced (0.5f), pill.getHeight() * 0.5f, 1.0f);
         const bool recording = melismaProcessor.captureState() == MelismaProcessor::CaptureState::recording;
         const bool armed = melismaProcessor.captureState() == MelismaProcessor::CaptureState::armed;
-        const auto dot = juce::Rectangle<float> (8.0f, 8.0f).withCentre ({pill.getX() + 16.0f, pill.getCentreY()});
-        g.setColour (recording ? theme::record : (armed ? theme::record.withAlpha (0.45f) : theme::success));
+        const auto dot = juce::Rectangle<float> (8.0f, 8.0f).withCentre ({pill.getX() + 18.0f, pill.getCentreY()});
+        const auto dotColour = recording ? theme::record : (armed ? theme::record.withAlpha (0.5f) : theme::success);
+        g.setColour (dotColour.withAlpha (0.25f));
+        g.fillEllipse (dot.expanded (4.0f));
+        g.setColour (dotColour);
         g.fillEllipse (dot);
     }
 
-    // Separators.
+    // One hairline under the bars and one beside the side panel.
     g.setColour (theme::border);
-    g.fillRect (headerArea.withTop (headerArea.getBottom() - 1));
     g.fillRect (toolbarArea.withTop (toolbarArea.getBottom() - 1));
     g.fillRect (sideArea.withWidth (1));
-
-    // Toolbar group labels.
-    g.setColour (theme::textFaint);
-    g.setFont (theme::font (10.0f, true));
-    const std::array<const char*, 4> groupNames{"TOOLS", "SNAP", "KEY", "SOUND"};
-    for (std::size_t i = 0; i < toolbarGroups.size(); ++i)
-    {
-        if (!toolbarGroups[i].isEmpty() && i > 0)
-        {
-            g.setColour (theme::border);
-            g.fillRect (toolbarGroups[i].getX() - theme::gap, toolbarArea.getY() + 10, 1, toolbarArea.getHeight() - 20);
-        }
-    }
-    juce::ignoreUnused (groupNames);
 
     // Side cards.
     drawCard (g, inspectorCard, "Note");
     drawCard (g, correctionCard, {});
+    g.setColour (theme::background.withAlpha (0.6f));
+    g.fillRoundedRectangle (tabsSegment.toFloat(), theme::smallRadius + 2.0f);
     g.setColour (theme::textDim);
     g.setFont (theme::font (12.5f));
     const auto labelFor = [&] (const juce::Slider& s, const char* text)
@@ -298,8 +331,12 @@ void MelismaEditor::paint (juce::Graphics& g)
         g.drawText (text, s.getBounds().withX (correctionCard.getX() + 14).withWidth (60),
                     juce::Justification::centredLeft);
     };
+    g.setColour (theme::textFaint);
+    g.setFont (theme::font (11.0f, true));
     g.drawText ("A4", referenceSlider.getBounds().withX (referenceSlider.getX() - 26).withWidth (24),
                 juce::Justification::centredRight);
+    g.setColour (theme::textDim);
+    g.setFont (theme::font (12.5f));
     if (correctButton.isVisible())
     {
         labelFor (correctPitchSlider, "Pitch");
@@ -331,56 +368,68 @@ void MelismaEditor::resized()
 
     // ---- Header ----
     headerArea = area.removeFromTop (headerHeight);
-    auto header = headerArea.reduced (gap * 2, 12).withTrimmedLeft (110);
-    captureButton.setBounds (header.removeFromLeft (100));
-    header.removeFromLeft (gap);
-    openButton.setBounds (header.removeFromLeft (86));
+    auto header = headerArea.reduced (gap * 2, 11);
+    brandArea = header.removeFromLeft (128);
+    captureButton.setBounds (header.removeFromLeft (104));
+    header.removeFromLeft (6);
+    openButton.setBounds (header.removeFromLeft (84));
     header.removeFromLeft (gap * 2);
-    playButton.setBounds (header.removeFromLeft (44));
-    header.removeFromLeft (4);
-    loopButton.setBounds (header.removeFromLeft (38));
-    header.removeFromLeft (4);
-    originalButton.setBounds (header.removeFromLeft (70));
+    transportSegment = header.removeFromLeft (3 + 38 + 2 + 34 + 2 + 66 + 3);
+    {
+        auto seg = transportSegment.reduced (3);
+        playButton.setBounds (seg.removeFromLeft (38));
+        seg.removeFromLeft (2);
+        loopButton.setBounds (seg.removeFromLeft (34));
+        seg.removeFromLeft (2);
+        originalButton.setBounds (seg);
+    }
 
-    exportButton.setBounds (header.removeFromRight (94));
-    header.removeFromRight (4);
-    midiButton.setBounds (header.removeFromRight (82));
+    exportButton.setBounds (header.removeFromRight (96));
+    header.removeFromRight (6);
+    midiButton.setBounds (header.removeFromRight (84));
     header.removeFromRight (gap * 2);
-    fitButton.setBounds (header.removeFromRight (38));
-    header.removeFromRight (4);
-    redoButton.setBounds (header.removeFromRight (38));
-    header.removeFromRight (4);
-    undoButton.setBounds (header.removeFromRight (38));
+    historySegment = header.removeFromRight (3 + 34 * 3 + 4 + 3);
+    {
+        auto seg = historySegment.reduced (3);
+        undoButton.setBounds (seg.removeFromLeft (34));
+        seg.removeFromLeft (2);
+        redoButton.setBounds (seg.removeFromLeft (34));
+        seg.removeFromLeft (2);
+        fitButton.setBounds (seg);
+    }
     header.removeFromRight (gap * 2);
-
     header.removeFromLeft (gap * 2);
     statusPill = header;
-    auto pill = statusPill.reduced (14, 0).withTrimmedLeft (16);
-    progressBar.setBounds (pill.removeFromRight (std::min (160, pill.getWidth() / 3)).reduced (0, 10));
+    auto pill = statusPill.reduced (16, 0).withTrimmedLeft (18);
+    progressBar.setBounds (pill.removeFromRight (std::min (160, pill.getWidth() / 3)).reduced (0, 11));
     status.setBounds (pill);
 
     // ---- Toolbar ----
     toolbarArea = area.removeFromTop (toolbarHeight);
-    auto bar = toolbarArea.reduced (gap * 2, 8);
-    toolbarGroups[0] = bar.withWidth (static_cast<int> (toolButtons.size()) * 38);
-    for (auto& b : toolButtons)
+    auto bar = toolbarArea.reduced (gap * 2, 6).withTrimmedBottom (1);
+    toolsSegment = bar.removeFromLeft (3 + static_cast<int> (toolButtons.size()) * 34 + 3);
     {
-        b->setBounds (bar.removeFromLeft (34));
-        bar.removeFromLeft (4);
+        auto seg = toolsSegment.reduced (3);
+        for (auto& b : toolButtons)
+        {
+            b->setBounds (seg.removeFromLeft (34));
+        }
     }
+    toolbarGroups[0] = toolsSegment;
+    const auto controls = [] (juce::Rectangle<int> r) { return r.reduced (0, 2); };
     bar.removeFromLeft (gap * 2);
-    toolbarGroups[1] = bar.withWidth (150);
-    snapBox.setBounds (bar.removeFromLeft (150));
+    toolbarGroups[1] = bar.withWidth (148);
+    snapBox.setBounds (controls (bar.removeFromLeft (148)));
     bar.removeFromLeft (gap * 2);
     toolbarGroups[2] = bar;
-    rootBox.setBounds (bar.removeFromLeft (66));
+    rootBox.setBounds (controls (bar.removeFromLeft (62)));
     bar.removeFromLeft (4);
-    scaleBox.setBounds (bar.removeFromLeft (150));
+    scaleBox.setBounds (controls (bar.removeFromLeft (150)));
     bar.removeFromLeft (4);
-    detectKeyButton.setBounds (bar.removeFromLeft (64));
+    detectKeyButton.setBounds (controls (bar.removeFromLeft (64)));
     bar.removeFromLeft (gap * 2 + 26); // room for the "A4" label
     referenceSlider.setBounds (bar.removeFromLeft (200));
-    engineBox.setBounds (bar.removeFromRight (160));
+    engineBox.setBounds (controls (bar.removeFromRight (156)));
     toolbarGroups[3] = engineBox.getBounds();
 
     // ---- Side panel ----
@@ -392,9 +441,9 @@ void MelismaEditor::resized()
     inspector.setBounds (inspectorCard.reduced (4, 24).withTrimmedBottom (-20));
 
     auto card = correctionCard.reduced (14, 12);
-    auto tabs = card.removeFromTop (24);
-    correctionTab.setBounds (tabs.removeFromLeft (tabs.getWidth() / 2 - 2));
-    tabs.removeFromLeft (4);
+    tabsSegment = card.removeFromTop (30);
+    auto tabs = tabsSegment.reduced (3);
+    correctionTab.setBounds (tabs.removeFromLeft (tabs.getWidth() / 2));
     voicesTab.setBounds (tabs);
     card.removeFromTop (10);
     voicesPanel.setBounds (card);

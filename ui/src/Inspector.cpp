@@ -12,10 +12,10 @@ namespace melisma::ui
 Inspector::Inspector (PianoRoll& roll)
     : pianoRoll (roll)
 {
-    title.setFont (theme::font (24.0f, true));
+    title.setFont (theme::font (26.0f, true));
     title.setColour (juce::Label::textColourId, theme::text);
     details.setColour (juce::Label::textColourId, theme::textDim);
-    details.setFont (theme::font (12.5f));
+    details.setFont (theme::font (12.0f));
     details.setJustificationType (juce::Justification::topLeft);
     addAndMakeVisible (title);
     addAndMakeVisible (details);
@@ -39,6 +39,10 @@ Inspector::Inspector (PianoRoll& roll)
         5, "Transition", 5.0, 500.0, 1.0, " ms", [] (const auto& e) { return 1000.0 * e.transitionSeconds; },
         [] (auto& e, double v) { e.transitionSeconds = v / 1000.0; });
 
+    muteButton.setClickingTogglesState (true);
+    muteButton.setColour (juce::TextButton::buttonOnColourId, theme::record);
+    muteButton.setColour (juce::TextButton::buttonColourId, theme::raisedHover);
+    muteButton.setTooltip ("Silence the selected notes (M)");
     addAndMakeVisible (muteButton);
     muteButton.onClick = [this]
     {
@@ -60,7 +64,7 @@ void Inspector::addRow (std::size_t index, const juce::String& name, double min,
     row.get = std::move (get);
     row.set = std::move (set);
     row.slider.setSliderStyle (juce::Slider::LinearHorizontal);
-    row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 22);
+    row.slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     row.slider.setRange (min, max, step);
     row.slider.setTextValueSuffix (suffix);
     row.slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
@@ -74,7 +78,11 @@ void Inspector::addRow (std::size_t index, const juce::String& name, double min,
             dragging = true;
         }
     };
-    row.slider.onValueChange = [this, &row] { applyRow (row); };
+    row.slider.onValueChange = [this, &row]
+    {
+        applyRow (row);
+        repaint(); // the value is drawn by the inspector
+    };
     row.slider.onDragEnd = [this, &row]
     {
         dragging = false;
@@ -157,26 +165,31 @@ void Inspector::refresh()
 
 void Inspector::paint (juce::Graphics& g)
 {
-
-    g.setColour (theme::textDim);
-    g.setFont (theme::font (12.5f));
-    for (const auto& row : rows)
+    for (auto& row : rows)
     {
-        g.drawText (row.name, row.slider.getBounds().withX (10).withWidth (78), juce::Justification::centredLeft);
+        const auto line = row.slider.getBounds().withHeight (16).translated (0, -15);
+        g.setColour (theme::textDim);
+        g.setFont (theme::font (12.0f));
+        g.drawText (row.name, line, juce::Justification::centredLeft);
+        g.setColour (row.slider.isEnabled() ? theme::text : theme::textFaint);
+        g.setFont (theme::font (12.0f, true));
+        g.drawText (row.slider.getTextFromValue (row.slider.getValue()), line, juce::Justification::centredRight);
     }
 }
 
 void Inspector::resized()
 {
     auto area = getLocalBounds().reduced (10, 4);
-    title.setBounds (area.removeFromTop (34));
-    details.setBounds (area.removeFromTop (58));
-    area.removeFromTop (6);
+    title.setBounds (area.removeFromTop (36));
+    details.setBounds (area.removeFromTop (50));
+    area.removeFromTop (8);
     for (auto& row : rows)
     {
-        row.slider.setBounds (area.removeFromTop (30).withTrimmedLeft (80));
-        area.removeFromTop (6);
+        area.removeFromTop (16); // name and value line
+        row.slider.setBounds (area.removeFromTop (20));
+        area.removeFromTop (8);
     }
-    muteButton.setBounds (area.removeFromTop (28).withTrimmedLeft (80).withWidth (90));
+    area.removeFromTop (4);
+    muteButton.setBounds (area.removeFromTop (28).withWidth (84));
 }
 } // namespace melisma::ui
