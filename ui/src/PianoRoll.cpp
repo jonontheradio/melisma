@@ -5,6 +5,7 @@
 #include <melisma/core/Pitch.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace melisma::ui
@@ -82,6 +83,36 @@ PianoRoll::PianoRoll()
 {
     setWantsKeyboardFocus (true);
     setOpaque (true);
+}
+
+const synthesis::FrameChanges& PianoRoll::editedChanges() const
+{
+    // Cheap fingerprint of everything that changes the pitch curve.
+    std::uint64_t key = 1469598103934665603ULL;
+    const auto mix = [&key] (std::uint64_t v)
+    {
+        key ^= v;
+        key *= 1099511628211ULL;
+    };
+    if (take != nullptr)
+    {
+        mix (std::bit_cast<std::uint64_t> (static_cast<const void*> (take)));
+        for (const auto& n : take->notes())
+        {
+            mix (n.id);
+            for (const double v : {n.startSeconds, n.endSeconds, n.edits.pitchOffsetCents, n.edits.driftAmount,
+                                   n.edits.vibratoAmount, n.edits.transitionSeconds})
+            {
+                mix (std::bit_cast<std::uint64_t> (v));
+            }
+        }
+    }
+    if (key != changesKey)
+    {
+        changesKey = key;
+        changesCache = take != nullptr ? synthesis::computeFrameChanges (*take) : synthesis::FrameChanges{};
+    }
+    return changesCache;
 }
 
 void PianoRoll::setTake (model::Take* newTake)
@@ -526,9 +557,11 @@ void PianoRoll::paintNotes (juce::Graphics& g) const
         g.setColour (colour.brighter (hovered || selected ? 0.4f : 0.15f).withAlpha (n.edits.muted ? 0.4f : 1.0f));
         g.strokePath (blob, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        // Pitch drift: the real f0 inside the note, moved with the note.
+        // Pitch curve: the real f0 inside the note with the edits applied
+        // (pitch, drift, vibrato and transitions): what will be heard.
         if (!track.empty())
         {
+            const auto& changes = editedChanges();
             juce::Path curve;
             bool drawing = false;
             const auto first = track.frameIndexAt (n.startSeconds);
@@ -541,7 +574,8 @@ void PianoRoll::paintNotes (juce::Graphics& g) const
                     drawing = false;
                     continue;
                 }
-                const double midi = n.targetMidi() + (pitch::hzToMidi (f.f0Hz) - n.detectedMidi);
+                const double cents = i < changes.cents.size() ? changes.cents[i] : n.edits.pitchOffsetCents;
+                const double midi = pitch::hzToMidi (f.f0Hz) + cents / 100.0;
                 const juce::Point<float> p (toX (f.timeSeconds),
                                             static_cast<float> (viewport.midiToY (midi)) + area.getY());
                 if (drawing)
