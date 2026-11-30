@@ -156,6 +156,18 @@ juce::Path path (Icon icon)
             p.lineTo (11.5f, 4.0f);
             p.quadraticTo (14.0f, 8.0f, 18.5f, 9.0f);
             break;
+        case Icon::quantize: // grid lines and a start pulled onto one
+            for (const float x : {5.0f, 12.0f, 19.0f})
+            {
+                p.startNewSubPath (x, 4.0f);
+                p.lineTo (x, 9.0f);
+                p.startNewSubPath (x, 15.0f);
+                p.lineTo (x, 20.0f);
+            }
+            p.startNewSubPath (17.0f, 12.0f);
+            p.lineTo (13.0f, 12.0f);
+            addArrowHead (p, {12.5f, 12.0f}, std::numbers::pi_v<float>, 3.0f);
+            break;
         case Icon::wand:
             p.startNewSubPath (4.0f, 20.0f);
             p.lineTo (15.0f, 9.0f);

@@ -163,3 +163,61 @@ TEST_CASE ("Drift correction flattens slow drift but keeps vibrato", "[core][edi
     CHECK (std::abs (driftAfter) < 0.3 * driftBefore);
     CHECK (vibratoAfter > 0.7 * vibratoBefore);
 }
+
+TEST_CASE ("Grid lines follow the host tempo and position", "[core][editor][quantize]")
+{
+    editor::QuantizeSettings s;
+    s.bpm = 120.0;        // a quarter = 0.5 s
+    s.gridQuarters = 0.5; // eighths = 0.25 s
+    s.ppqAtTakeStart = 0.0;
+    CHECK (editor::nearestGridSeconds (0.11, s) == Approx (0.0));
+    CHECK (editor::nearestGridSeconds (0.14, s) == Approx (0.25));
+    CHECK (editor::nearestGridSeconds (1.01, s) == Approx (1.0));
+
+    // The take starts off the grid: grid lines are shifted relative to it.
+    s.ppqAtTakeStart = 8.2;
+    CHECK (editor::nearestGridSeconds (0.0, s) == Approx (-0.1));
+    CHECK (editor::nearestGridSeconds (0.1, s) == Approx (0.15));
+}
+
+TEST_CASE ("Quantize moves note starts to the grid, absolute and undoable", "[core][editor][quantize]")
+{
+    model::Take take;
+    std::vector<model::Note> notes;
+    for (const double start : {0.07, 1.13, 2.41})
+    {
+        model::Note n;
+        n.startSeconds = start;
+        n.endSeconds = start + 0.4;
+        n.detectedMidi = 60.0;
+        notes.push_back (n);
+    }
+    take.setNotes (notes);
+    const auto ids = allIds (take);
+
+    editor::QuantizeSettings s;
+    s.bpm = 100.0; // sixteenths = 0.15 s
+    s.gridQuarters = 0.25;
+    editor::EditHistory history;
+    history.push (editor::quantizeTiming (take, ids, s));
+    CHECK (take.notes()[0].editedStartSeconds() == Approx (0.0).margin (1e-9));
+    CHECK (take.notes()[1].editedStartSeconds() == Approx (1.2).margin (1e-9));
+    CHECK (take.notes()[2].editedStartSeconds() == Approx (2.4).margin (1e-9));
+    for (const auto& n : take.notes())
+    {
+        CHECK (n.edits.timeStretch == Approx (1.0)); // length kept
+    }
+
+    // Undo goes back to the sung timing.
+    REQUIRE (history.undo (take));
+    for (const auto& n : take.notes())
+    {
+        CHECK (n.edits.timeOffsetSeconds == Approx (0.0));
+    }
+
+    // 50 % lands half-way, also when applied twice.
+    s.amount = 0.5;
+    editor::quantizeTiming (take, ids, s);
+    editor::quantizeTiming (take, ids, s);
+    CHECK (take.notes()[1].editedStartSeconds() == Approx ((1.13 + 1.2) / 2.0).margin (1e-9));
+}

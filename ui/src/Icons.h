@@ -28,6 +28,7 @@ enum class Icon : std::uint8_t
     compare,
     wand,
     midi,
+    quantize,
 };
 
 /** Path of an icon. Filled icons are closed shapes; stroked ones are lines

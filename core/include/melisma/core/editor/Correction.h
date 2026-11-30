@@ -20,4 +20,21 @@ struct CorrectionSettings
     twice still gives 50 %. Other edits (vibrato, time, gain...) are kept. */
 EditCommand applyCorrection (model::Take& take, const std::vector<model::NoteId>& ids,
                              const CorrectionSettings& settings);
+
+/** Timing quantize: moves note starts towards the host's beat grid. */
+struct QuantizeSettings
+{
+    double amount = 1.0;         // 0..1: how far each start moves to its grid line
+    double gridQuarters = 0.25;  // grid in quarter notes: 1 = 1/4, 0.5 = 1/8, 0.25 = 1/16
+    double bpm = 120.0;          // host tempo
+    double ppqAtTakeStart = 0.0; // host position (quarter notes) where the take starts
+};
+
+/** Nearest grid line to a time of the take (seconds from its start). */
+double nearestGridSeconds (double seconds, const QuantizeSettings& settings);
+
+/** Moves the given notes' starts towards the grid, keeping their length.
+    Absolute like the pitch macro: it starts from where each note was sung,
+    so applying 50 % twice still gives 50 % (it replaces earlier time moves). */
+EditCommand quantizeTiming (model::Take& take, const std::vector<model::NoteId>& ids, const QuantizeSettings& settings);
 } // namespace melisma::editor

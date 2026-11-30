@@ -78,6 +78,9 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
                                                            &correctPitchSlider,
                                                            &correctDriftSlider,
                                                            &correctButton,
+                                                           &quantizeSlider,
+                                                           &gridBox,
+                                                           &quantizeButton,
                                                            &correctionTab,
                                                            &voicesTab})
     {
@@ -185,6 +188,16 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     correctDriftSlider.setValue (0.0, juce::dontSendNotification);
     correctButton.setPrimary (true);
     correctButton.onClick = [this] { applyCorrection(); };
+    styleSlider (quantizeSlider, 0.0, 100.0, 1.0, " %", 54);
+    quantizeSlider.setValue (100.0, juce::dontSendNotification);
+    quantizeSlider.setTooltip ("How far note starts move to the grid");
+    gridBox.addItem ("1/4", 1);
+    gridBox.addItem ("1/8", 2);
+    gridBox.addItem ("1/16", 3);
+    gridBox.addItem ("1/32", 4);
+    gridBox.setSelectedId (3, juce::dontSendNotification);
+    gridBox.setTooltip ("Quantize grid");
+    quantizeButton.onClick = [this] { applyQuantize(); };
 
     // ---- Lower card tabs: correction / voices ----
     for (auto* tab : {&correctionTab, &voicesTab})
@@ -291,6 +304,8 @@ void MelismaEditor::paint (juce::Graphics& g)
     {
         labelFor (correctPitchSlider, "Pitch");
         labelFor (correctDriftSlider, "Drift");
+        g.drawText ("Time", gridBox.getBounds().withX (correctionCard.getX() + 14).withWidth (60),
+                    juce::Justification::centredLeft);
         g.setColour (theme::textFaint);
         g.setFont (theme::font (11.5f));
         g.drawFittedText ("Applies to the selected notes, or to all of them if none is selected.",
@@ -371,7 +386,7 @@ void MelismaEditor::resized()
     // ---- Side panel ----
     sideArea = area.removeFromRight (sideWidth);
     auto side = sideArea.reduced (12);
-    correctionCard = side.removeFromBottom (214);
+    correctionCard = side.removeFromBottom (252);
     side.removeFromBottom (12);
     inspectorCard = side;
     inspector.setBounds (inspectorCard.reduced (4, 24).withTrimmedBottom (-20));
@@ -386,8 +401,16 @@ void MelismaEditor::resized()
     correctPitchSlider.setBounds (card.removeFromTop (30).withTrimmedLeft (52));
     card.removeFromTop (6);
     correctDriftSlider.setBounds (card.removeFromTop (30).withTrimmedLeft (52));
+    card.removeFromTop (6);
+    auto timeRow = card.removeFromTop (30).withTrimmedLeft (52);
+    gridBox.setBounds (timeRow.removeFromLeft (66).reduced (0, 2));
+    timeRow.removeFromLeft (6);
+    quantizeSlider.setBounds (timeRow);
     card.removeFromTop (12);
-    correctButton.setBounds (card.removeFromTop (34));
+    auto buttons = card.removeFromTop (34);
+    correctButton.setBounds (buttons.removeFromLeft ((buttons.getWidth() - ui::theme::gap) / 2));
+    buttons.removeFromLeft (ui::theme::gap);
+    quantizeButton.setBounds (buttons);
 
     pianoRoll.setBounds (area);
 }
@@ -402,7 +425,8 @@ void MelismaEditor::showLowerTab (bool voices)
 {
     correctionTab.setToggleState (!voices, juce::dontSendNotification);
     voicesTab.setToggleState (voices, juce::dontSendNotification);
-    for (auto* c : std::initializer_list<juce::Component*>{&correctPitchSlider, &correctDriftSlider, &correctButton})
+    for (auto* c : std::initializer_list<juce::Component*>{&correctPitchSlider, &correctDriftSlider, &correctButton,
+                                                           &quantizeSlider, &gridBox, &quantizeButton})
     {
         c->setVisible (!voices);
     }
@@ -442,6 +466,7 @@ void MelismaEditor::updateButtons()
     exportButton.setEnabled (hasTake);
     midiButton.setEnabled (hasTake);
     correctButton.setEnabled (hasTake);
+    quantizeButton.setEnabled (hasTake);
     fitButton.setEnabled (hasTake);
 }
 
@@ -723,6 +748,19 @@ void MelismaEditor::detectKey()
     }
 }
 
+std::vector<model::NoteId> MelismaEditor::targetNotes()
+{
+    auto ids = pianoRoll.selection().toVector();
+    if (const auto* take = melismaProcessor.currentTake(); ids.empty() && take != nullptr)
+    {
+        for (const auto& n : take->notes())
+        {
+            ids.push_back (n.id);
+        }
+    }
+    return ids;
+}
+
 void MelismaEditor::applyCorrection()
 {
     auto* take = melismaProcessor.currentTake();
@@ -730,19 +768,34 @@ void MelismaEditor::applyCorrection()
     {
         return;
     }
-    auto ids = pianoRoll.selection().toVector();
-    if (ids.empty())
-    {
-        for (const auto& n : take->notes())
-        {
-            ids.push_back (n.id);
-        }
-    }
     editor::CorrectionSettings settings;
     settings.pitchCentre = correctPitchSlider.getValue() / 100.0;
     settings.drift = correctDriftSlider.getValue() / 100.0;
     settings.tuning = pianoRoll.getTuning();
-    pianoRoll.pushCommand (editor::applyCorrection (*take, ids, settings));
+    pianoRoll.pushCommand (editor::applyCorrection (*take, targetNotes(), settings));
+}
+
+void MelismaEditor::applyQuantize()
+{
+    auto* take = melismaProcessor.currentTake();
+    if (take == nullptr)
+    {
+        return;
+    }
+    static constexpr std::array<double, 4> gridQuarters{1.0, 0.5, 0.25, 0.125};
+    editor::QuantizeSettings settings;
+    settings.amount = quantizeSlider.getValue() / 100.0;
+    settings.gridQuarters = gridQuarters.at (static_cast<std::size_t> (std::clamp (gridBox.getSelectedId(), 1, 4) - 1));
+    if (const auto tempo = melismaProcessor.tempo(); tempo.valid())
+    {
+        settings.bpm = tempo.bpm;
+        settings.ppqAtTakeStart = tempo.ppqAtTakeStart;
+    }
+    else
+    {
+        status.setText ("No host tempo: quantized at 120 BPM from the start of the take", juce::dontSendNotification);
+    }
+    pianoRoll.pushCommand (editor::quantizeTiming (*take, targetNotes(), settings));
 }
 
 } // namespace melisma::plugin
