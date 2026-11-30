@@ -468,6 +468,7 @@ void PianoRoll::paintNotes (juce::Graphics& g) const
             return;
         }
         const bool selected = noteSelection.contains (n.id);
+        const bool hovered = hoveredNote == n.id;
         auto colour = n.edits.isNeutral() ? theme::blob : theme::blobEdited;
         if (selected)
         {
@@ -509,11 +510,21 @@ void PianoRoll::paintNotes (juce::Graphics& g) const
             blob.addRoundedRectangle (b.reduced (0.0f, b.getHeight() * 0.3f), 2.0f);
         }
 
-        const float fillAlpha = selected ? 0.75f : 0.55f;
-        g.setColour (colour.withAlpha (n.edits.muted ? 0.15f : fillAlpha));
+        // Soft vertical gradient, a glow when selected, a lift when hovered.
+        const float alpha = n.edits.muted ? 0.18f : (selected ? 0.9f : (hovered ? 0.75f : 0.6f));
+        const auto bounds = blob.getBounds();
+        if (selected && !n.edits.muted)
+        {
+            g.setColour (colour.withAlpha (0.18f));
+            g.strokePath (blob,
+                          juce::PathStrokeType (6.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        g.setGradientFill (juce::ColourGradient (colour.brighter (0.25f).withAlpha (alpha), bounds.getX(),
+                                                 bounds.getY(), colour.darker (0.35f).withAlpha (alpha), bounds.getX(),
+                                                 bounds.getBottom(), false));
         g.fillPath (blob);
-        g.setColour (colour);
-        g.strokePath (blob, juce::PathStrokeType (1.0f));
+        g.setColour (colour.brighter (hovered || selected ? 0.4f : 0.15f).withAlpha (n.edits.muted ? 0.4f : 1.0f));
+        g.strokePath (blob, juce::PathStrokeType (1.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         // Pitch drift: the real f0 inside the note, moved with the note.
         if (!track.empty())
@@ -548,11 +559,11 @@ void PianoRoll::paintNotes (juce::Graphics& g) const
         }
 
         // Name of the note when there is room.
-        if (b.getWidth() > 36.0f && pps > 12.0)
+        if (b.getWidth() > 30.0f && pps > 11.0)
         {
-            g.setColour (theme::text.withAlpha (0.8f));
-            g.setFont (juce::FontOptions (10.0f));
-            g.drawText (juce::String (pitch::noteName (n.targetMidi())), b.translated (2.0f, -b.getHeight()),
+            g.setColour (selected ? theme::blobSelected.brighter (0.4f) : theme::text.withAlpha (0.75f));
+            g.setFont (theme::font (10.5f, selected));
+            g.drawText (juce::String (pitch::noteName (n.targetMidi())), b.translated (1.0f, -b.getHeight() * 0.95f),
                         juce::Justification::bottomLeft, false);
         }
     };
@@ -592,11 +603,11 @@ void PianoRoll::paintKeyboard (juce::Graphics& g) const
         const bool black = isBlackKey (m);
         const juce::Rectangle<float> key (
             0.0f, yTop, black ? keyboardWidth * 0.62f : static_cast<float> (keyboardWidth), yBottom - yTop);
-        g.setColour (black ? theme::blackKey : theme::whiteKey);
-        g.fillRect (key.reduced (0.0f, 0.5f));
+        g.setColour (black ? theme::blackKey : (m % 12 == 0 ? theme::whiteKey : theme::whiteKey.withAlpha (0.82f)));
+        g.fillRoundedRectangle (key.reduced (0.0f, 0.5f).withTrimmedLeft (-4.0f), 3.0f);
         if (m % 12 == 0 && yBottom - yTop > 7.0f)
         {
-            g.setColour (juce::Colours::black.withAlpha (0.7f));
+            g.setColour (theme::text.withAlpha (0.8f));
             g.drawText (juce::String (pitch::noteName (m)), key.withTrimmedRight (4.0f),
                         juce::Justification::centredRight);
         }
@@ -883,6 +894,12 @@ void PianoRoll::mouseMove (const juce::MouseEvent& e)
 {
     auto cursor = juce::MouseCursor::NormalCursor;
     const auto* n = noteAtPoint (e.position);
+    const auto hover = n != nullptr ? std::optional<model::NoteId> (n->id) : std::nullopt;
+    if (hover != hoveredNote)
+    {
+        hoveredNote = hover;
+        repaint();
+    }
     if (n != nullptr && tool == Tool::split)
     {
         cursor = juce::MouseCursor::IBeamCursor;
@@ -903,6 +920,15 @@ void PianoRoll::mouseMove (const juce::MouseEvent& e)
                      : juce::MouseCursor::UpDownResizeCursor;
     }
     setMouseCursor (cursor);
+}
+
+void PianoRoll::mouseExit (const juce::MouseEvent&)
+{
+    if (hoveredNote)
+    {
+        hoveredNote.reset();
+        repaint();
+    }
 }
 
 void PianoRoll::mouseDoubleClick (const juce::MouseEvent& e)

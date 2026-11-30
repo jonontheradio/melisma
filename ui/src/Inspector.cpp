@@ -12,9 +12,10 @@ namespace melisma::ui
 Inspector::Inspector (PianoRoll& roll)
     : pianoRoll (roll)
 {
-    title.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+    title.setFont (theme::font (24.0f, true));
     title.setColour (juce::Label::textColourId, theme::text);
     details.setColour (juce::Label::textColourId, theme::textDim);
+    details.setFont (theme::font (12.5f));
     details.setJustificationType (juce::Justification::topLeft);
     addAndMakeVisible (title);
     addAndMakeVisible (details);
@@ -59,9 +60,11 @@ void Inspector::addRow (std::size_t index, const juce::String& name, double min,
     row.get = std::move (get);
     row.set = std::move (set);
     row.slider.setSliderStyle (juce::Slider::LinearHorizontal);
-    row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 72, 20);
+    row.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 22);
     row.slider.setRange (min, max, step);
     row.slider.setTextValueSuffix (suffix);
+    row.slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    row.slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
     row.slider.setDoubleClickReturnValue (true, row.get (model::NoteEdits{}));
     row.slider.onDragStart = [this]
     {
@@ -133,8 +136,7 @@ void Inspector::refresh()
     if (!enabled)
     {
         title.setText ("No note selected", juce::dontSendNotification);
-        details.setText ("Click a note to edit it.\n\nTools: 1 pitch/time, 2 drift, 3 vibrato, 4 formant, 5 gain, "
-                         "6 transition, 7 split. J joins, M mutes.",
+        details.setText ("Click a note to edit it. Keys 1-7 pick a tool, J joins notes, M mutes.",
                          juce::dontSendNotification);
         return;
     }
@@ -155,29 +157,26 @@ void Inspector::refresh()
 
 void Inspector::paint (juce::Graphics& g)
 {
-    g.fillAll (theme::panel);
-    g.setColour (theme::gridOctave);
-    g.drawVerticalLine (0, 0.0f, static_cast<float> (getHeight()));
 
     g.setColour (theme::textDim);
-    g.setFont (juce::FontOptions (12.0f));
+    g.setFont (theme::font (12.5f));
     for (const auto& row : rows)
     {
-        g.drawText (row.name, row.slider.getBounds().withX (12).withWidth (80), juce::Justification::centredLeft);
+        g.drawText (row.name, row.slider.getBounds().withX (10).withWidth (78), juce::Justification::centredLeft);
     }
 }
 
 void Inspector::resized()
 {
-    auto area = getLocalBounds().reduced (12, 10);
-    title.setBounds (area.removeFromTop (28));
-    details.setBounds (area.removeFromTop (64));
-    area.removeFromTop (8);
+    auto area = getLocalBounds().reduced (10, 4);
+    title.setBounds (area.removeFromTop (34));
+    details.setBounds (area.removeFromTop (58));
+    area.removeFromTop (6);
     for (auto& row : rows)
     {
         row.slider.setBounds (area.removeFromTop (30).withTrimmedLeft (80));
-        area.removeFromTop (4);
+        area.removeFromTop (6);
     }
-    muteButton.setBounds (area.removeFromTop (28).withTrimmedLeft (80));
+    muteButton.setBounds (area.removeFromTop (28).withTrimmedLeft (80).withWidth (90));
 }
 } // namespace melisma::ui

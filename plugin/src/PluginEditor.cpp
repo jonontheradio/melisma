@@ -13,103 +13,91 @@ namespace melisma::plugin
 {
 namespace
 {
-constexpr int toolbarHeight = 40;
+constexpr int headerHeight = 56;
+constexpr int toolbarHeight = 46;
+constexpr int sideWidth = 300;
+
+using Tool = ui::PianoRoll::Tool;
+constexpr std::array<std::pair<Tool, ui::icons::Icon>, 7> toolIcons{{
+    {Tool::main, ui::icons::Icon::pitchTool},
+    {Tool::drift, ui::icons::Icon::driftTool},
+    {Tool::vibrato, ui::icons::Icon::vibratoTool},
+    {Tool::formant, ui::icons::Icon::formantTool},
+    {Tool::gain, ui::icons::Icon::gainTool},
+    {Tool::transition, ui::icons::Icon::transitionTool},
+    {Tool::split, ui::icons::Icon::splitTool},
+}};
+
+void styleSlider (juce::Slider& s, double min, double max, double step, const juce::String& suffix, int textWidth)
+{
+    s.setSliderStyle (juce::Slider::LinearHorizontal);
+    s.setTextBoxStyle (juce::Slider::TextBoxRight, false, textWidth, 22);
+    s.setRange (min, max, step);
+    s.setTextValueSuffix (suffix);
+}
+
+void drawCard (juce::Graphics& g, juce::Rectangle<int> area, const juce::String& title)
+{
+    const auto r = area.toFloat();
+    g.setColour (ui::theme::raised);
+    g.fillRoundedRectangle (r, ui::theme::radius);
+    g.setColour (ui::theme::border);
+    g.drawRoundedRectangle (r.reduced (0.5f), ui::theme::radius, 1.0f);
+    g.setColour (ui::theme::textDim);
+    g.setFont (ui::theme::font (11.0f, true));
+    g.drawText (title.toUpperCase(), area.reduced (14, 10).removeFromTop (14), juce::Justification::topLeft);
+}
 } // namespace
 
 MelismaEditor::MelismaEditor (MelismaProcessor& p)
     : AudioProcessorEditor (p)
     , melismaProcessor (p)
 {
+    setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (pianoRoll);
-    for (auto* c : std::initializer_list<juce::Component*>{&captureButton, &openButton, &playButton, &loopButton,
-                                                           &originalButton, &snapBox, &undoButton, &redoButton,
-                                                           &fitButton, &exportButton, &status})
+    addAndMakeVisible (inspector);
+
+    for (auto* c : std::initializer_list<juce::Component*>{
+             &captureButton, &openButton, &playButton, &loopButton, &originalButton, &undoButton, &redoButton,
+             &fitButton, &exportButton, &status, &snapBox, &rootBox, &scaleBox, &detectKeyButton, &referenceSlider,
+             &engineBox, &correctPitchSlider, &correctDriftSlider, &correctButton})
     {
         addAndMakeVisible (c);
     }
     addChildComponent (progressBar);
-    addAndMakeVisible (inspector);
-    for (auto* c : std::initializer_list<juce::Component*>{&toolBox, &rootBox, &scaleBox, &detectKeyButton, &engineBox,
-                                                           &referenceSlider, &correctPitchSlider, &correctDriftSlider,
-                                                           &correctButton, &referenceLabel, &pitchLabel, &driftLabel})
-    {
-        addAndMakeVisible (c);
-    }
 
-    for (int t = 0; t < 7; ++t)
-    {
-        toolBox.addItem (juce::String (t + 1) + "  " + ui::PianoRoll::toolName (static_cast<ui::PianoRoll::Tool> (t)),
-                         t + 1);
-    }
-    toolBox.setSelectedId (1, juce::dontSendNotification);
-    toolBox.onChange = [this] { pianoRoll.setTool (static_cast<ui::PianoRoll::Tool> (toolBox.getSelectedId() - 1)); };
-
-    for (int pc = 0; pc < 12; ++pc)
-    {
-        rootBox.addItem (juce::String (music::pitchClassName (pc)), pc + 1);
-    }
-    rootBox.setSelectedId (1, juce::dontSendNotification);
-    for (const auto& [type, name] : music::scaleTypes())
-    {
-        if (type != music::ScaleType::custom)
-        {
-            scaleBox.addItem (juce::String (name), static_cast<int> (type) + 1);
-        }
-    }
-    scaleBox.setSelectedId (static_cast<int> (music::ScaleType::chromatic) + 1, juce::dontSendNotification);
-    rootBox.onChange = [this] { updateTuning(); };
-    scaleBox.onChange = [this] { updateTuning(); };
-    engineBox.addItem ("Engine: PSOLA", 1);
-    engineBox.addItem ("Engine: Vocoder", 2);
-    engineBox.setTooltip (
-        "PSOLA: fast and natural. Vocoder (WORLD): an alternative for large pitch and formant changes");
-    engineBox.setSelectedId (melismaProcessor.renderAlgorithm() == synthesis::Algorithm::vocoder ? 2 : 1,
-                             juce::dontSendNotification);
-    engineBox.onChange = [this]
-    {
-        melismaProcessor.setRenderAlgorithm (engineBox.getSelectedId() == 2 ? synthesis::Algorithm::vocoder
-                                                                            : synthesis::Algorithm::psola);
-    };
-    detectKeyButton.setTooltip ("Guess the key from the notes");
-    detectKeyButton.onClick = [this] { detectKey(); };
-
-    referenceSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-    referenceSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 20);
-    referenceSlider.setRange (415.0, 466.0, 0.1);
-    referenceSlider.setValue (440.0, juce::dontSendNotification);
-    referenceSlider.setTextValueSuffix (" Hz");
-    referenceSlider.setDoubleClickReturnValue (true, 440.0);
-    referenceSlider.onValueChange = [this] { updateTuning(); };
-
-    for (auto* s : {&correctPitchSlider, &correctDriftSlider})
-    {
-        s->setSliderStyle (juce::Slider::LinearHorizontal);
-        s->setTextBoxStyle (juce::Slider::TextBoxRight, false, 48, 20);
-        s->setRange (0.0, 100.0, 1.0);
-        s->setTextValueSuffix (" %");
-    }
-    correctPitchSlider.setValue (100.0, juce::dontSendNotification);
-    correctDriftSlider.setValue (0.0, juce::dontSendNotification);
-    correctButton.setTooltip ("Move the selected notes (or all) towards the scale and flatten their drift");
-    correctButton.onClick = [this] { applyCorrection(); };
-    for (auto* l : {&referenceLabel, &pitchLabel, &driftLabel})
-    {
-        l->setColour (juce::Label::textColourId, ui::theme::textDim);
-        l->setJustificationType (juce::Justification::centredRight);
-    }
-
+    // ---- Header ----
+    captureButton.setOnColour (ui::theme::record);
+    captureButton.onClick = [this] { captureAgain(); };
     openButton.onClick = [this] { chooseFile(); };
     playButton.onClick = [this] { togglePlay(); };
+    loopButton.setClickingTogglesState (true);
     loopButton.setToggleState (melismaProcessor.isLooping(), juce::dontSendNotification);
     loopButton.onClick = [this] { melismaProcessor.setLooping (loopButton.getToggleState()); };
-    captureButton.setTooltip ("Discard the current take and record a new one the next time the host plays");
-    captureButton.onClick = [this] { captureAgain(); };
-    originalButton.setTooltip ("Play the original audio instead of the edited one (A/B)");
+    originalButton.setClickingTogglesState (true);
+    originalButton.setOnColour (ui::theme::blobSelected);
     originalButton.onClick = [this] { melismaProcessor.setBypassEdits (originalButton.getToggleState()); };
     undoButton.onClick = [this] { pianoRoll.undo(); };
     redoButton.onClick = [this] { pianoRoll.redo(); };
     fitButton.onClick = [this] { pianoRoll.fitToContent(); };
     exportButton.onClick = [this] { exportWav(); };
+    status.setFont (ui::theme::font (13.0f));
+    status.setColour (juce::Label::textColourId, ui::theme::textDim);
+    status.setJustificationType (juce::Justification::centredLeft);
+    status.setText ("Melisma " + juce::String (std::string (libraryVersionString())), juce::dontSendNotification);
+
+    // ---- Toolbar: tools ----
+    for (std::size_t i = 0; i < toolIcons.size(); ++i)
+    {
+        const auto [tool, icon] = toolIcons[i];
+        toolButtons[i] = std::make_unique<ui::IconButton> (
+            ui::PianoRoll::toolName (tool) + "  (" + juce::String (static_cast<int> (i) + 1) + ")", icon);
+        toolButtons[i]->setRadioGroupId (1);
+        toolButtons[i]->setClickingTogglesState (true);
+        toolButtons[i]->onClick = [this, t = tool] { selectTool (t); };
+        addAndMakeVisible (*toolButtons[i]);
+    }
+    toolButtons[0]->setToggleState (true, juce::dontSendNotification);
 
     snapBox.addItem ("Snap: semitone", 1);
     snapBox.addItem ("Snap: free", 2);
@@ -132,10 +120,51 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
         }
     };
 
-    status.setColour (juce::Label::textColourId, ui::theme::textDim);
-    status.setText (juce::String ("Melisma v") + juce::String (std::string (libraryVersionString())),
-                    juce::dontSendNotification);
+    for (int pc = 0; pc < 12; ++pc)
+    {
+        rootBox.addItem (juce::String (music::pitchClassName (pc)), pc + 1);
+    }
+    rootBox.setSelectedId (1, juce::dontSendNotification);
+    for (const auto& [type, name] : music::scaleTypes())
+    {
+        if (type != music::ScaleType::custom)
+        {
+            scaleBox.addItem (juce::String (name), static_cast<int> (type) + 1);
+        }
+    }
+    scaleBox.setSelectedId (static_cast<int> (music::ScaleType::chromatic) + 1, juce::dontSendNotification);
+    rootBox.onChange = [this] { updateTuning(); };
+    scaleBox.onChange = [this] { updateTuning(); };
+    detectKeyButton.setTooltip ("Guess the key from the notes");
+    detectKeyButton.onClick = [this] { detectKey(); };
 
+    styleSlider (referenceSlider, 415.0, 466.0, 0.1, " Hz", 70);
+    referenceSlider.setValue (440.0, juce::dontSendNotification);
+    referenceSlider.setDoubleClickReturnValue (true, 440.0);
+    referenceSlider.setTooltip ("Reference tuning (A4)");
+    referenceSlider.onValueChange = [this] { updateTuning(); };
+
+    engineBox.addItem ("Engine: PSOLA", 1);
+    engineBox.addItem ("Engine: Vocoder", 2);
+    engineBox.setTooltip (
+        "PSOLA: fast and natural. Vocoder (WORLD): an alternative for large pitch and formant changes");
+    engineBox.setSelectedId (melismaProcessor.renderAlgorithm() == synthesis::Algorithm::vocoder ? 2 : 1,
+                             juce::dontSendNotification);
+    engineBox.onChange = [this]
+    {
+        melismaProcessor.setRenderAlgorithm (engineBox.getSelectedId() == 2 ? synthesis::Algorithm::vocoder
+                                                                            : synthesis::Algorithm::psola);
+    };
+
+    // ---- Correction card ----
+    styleSlider (correctPitchSlider, 0.0, 100.0, 1.0, " %", 54);
+    styleSlider (correctDriftSlider, 0.0, 100.0, 1.0, " %", 54);
+    correctPitchSlider.setValue (100.0, juce::dontSendNotification);
+    correctDriftSlider.setValue (0.0, juce::dontSendNotification);
+    correctButton.setPrimary (true);
+    correctButton.onClick = [this] { applyCorrection(); };
+
+    // ---- Piano roll ----
     pianoRoll.onEdit = [this]
     {
         updateButtons();
@@ -145,12 +174,14 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     pianoRoll.onSelectionChanged = [this]
     {
         inspector.refresh();
-        toolBox.setSelectedId (static_cast<int> (pianoRoll.getTool()) + 1, juce::dontSendNotification);
+        const auto current = static_cast<std::size_t> (pianoRoll.getTool());
+        toolButtons[current]->setToggleState (true, juce::dontSendNotification);
     };
     pianoRoll.onSeek = [this] (double seconds)
     { melismaProcessor.seek (melismaProcessor.sourceToOutputSeconds (seconds)); };
+
     setResizable (true, true);
-    setResizeLimits (1340, 500, 3200, 2000);
+    setResizeLimits (1240, 560, 3200, 2000);
     restoreSettings();
     if (melismaProcessor.currentTake() != nullptr)
     {
@@ -163,63 +194,223 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
 MelismaEditor::~MelismaEditor()
 {
     stopTimer();
+    setLookAndFeel (nullptr);
 }
 
 void MelismaEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (ui::theme::panel);
+    using namespace ui;
+    g.fillAll (theme::panel);
+
+    // Header: brand.
+    g.setColour (theme::text);
+    g.setFont (theme::font (19.0f, true));
+    g.drawText ("Melisma", headerArea.withTrimmedLeft (16).withWidth (110), juce::Justification::centredLeft);
+
+    // Status pill.
+    if (!statusPill.isEmpty())
+    {
+        const auto pill = statusPill.toFloat();
+        g.setColour (theme::background);
+        g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
+        const bool recording = melismaProcessor.captureState() == MelismaProcessor::CaptureState::recording;
+        const bool armed = melismaProcessor.captureState() == MelismaProcessor::CaptureState::armed;
+        const auto dot = juce::Rectangle<float> (8.0f, 8.0f).withCentre ({pill.getX() + 16.0f, pill.getCentreY()});
+        g.setColour (recording ? theme::record : (armed ? theme::record.withAlpha (0.45f) : theme::success));
+        g.fillEllipse (dot);
+    }
+
+    // Separators.
+    g.setColour (theme::border);
+    g.fillRect (headerArea.withTop (headerArea.getBottom() - 1));
+    g.fillRect (toolbarArea.withTop (toolbarArea.getBottom() - 1));
+    g.fillRect (sideArea.withWidth (1));
+
+    // Toolbar group labels.
+    g.setColour (theme::textFaint);
+    g.setFont (theme::font (10.0f, true));
+    const std::array<const char*, 4> groupNames{"TOOLS", "SNAP", "KEY", "SOUND"};
+    for (std::size_t i = 0; i < toolbarGroups.size(); ++i)
+    {
+        if (!toolbarGroups[i].isEmpty() && i > 0)
+        {
+            g.setColour (theme::border);
+            g.fillRect (toolbarGroups[i].getX() - theme::gap, toolbarArea.getY() + 10, 1, toolbarArea.getHeight() - 20);
+        }
+    }
+    juce::ignoreUnused (groupNames);
+
+    // Side cards.
+    drawCard (g, inspectorCard, "Note");
+    drawCard (g, correctionCard, "Correction");
+    g.setColour (theme::textDim);
+    g.setFont (theme::font (12.5f));
+    const auto labelFor = [&] (const juce::Slider& s, const char* text)
+    {
+        g.drawText (text, s.getBounds().withX (correctionCard.getX() + 14).withWidth (60),
+                    juce::Justification::centredLeft);
+    };
+    labelFor (correctPitchSlider, "Pitch");
+    g.drawText ("A4", referenceSlider.getBounds().withX (referenceSlider.getX() - 26).withWidth (24),
+                juce::Justification::centredRight);
+    labelFor (correctDriftSlider, "Drift");
+    g.setColour (theme::textFaint);
+    g.setFont (theme::font (11.5f));
+    g.drawFittedText ("Applies to the selected notes, or to all of them if none is selected.",
+                      correctionCard.reduced (14, 0).withTop (correctButton.getBottom() + 6).withHeight (30),
+                      juce::Justification::topLeft, 2);
+
+    if (fileDragOver)
+    {
+        const auto r = pianoRoll.getBounds().toFloat().reduced (12.0f);
+        g.setColour (theme::accentSoft);
+        g.fillRoundedRectangle (r, theme::radius);
+        g.setColour (theme::accent);
+        g.drawRoundedRectangle (r, theme::radius, 2.0f);
+    }
 }
 
 void MelismaEditor::resized()
 {
     saveSettings();
+    using ui::theme::gap;
     auto area = getLocalBounds();
-    auto bar = area.removeFromTop (toolbarHeight).reduced (8, 6);
-    captureButton.setBounds (bar.removeFromLeft (76));
-    bar.removeFromLeft (4);
-    openButton.setBounds (bar.removeFromLeft (76));
-    bar.removeFromLeft (12);
-    playButton.setBounds (bar.removeFromLeft (64));
-    bar.removeFromLeft (6);
-    loopButton.setBounds (bar.removeFromLeft (64));
-    bar.removeFromLeft (4);
-    originalButton.setBounds (bar.removeFromLeft (84));
-    bar.removeFromLeft (12);
-    snapBox.setBounds (bar.removeFromLeft (150));
-    bar.removeFromLeft (12);
-    undoButton.setBounds (bar.removeFromLeft (56));
-    bar.removeFromLeft (4);
-    redoButton.setBounds (bar.removeFromLeft (56));
-    bar.removeFromLeft (12);
-    fitButton.setBounds (bar.removeFromLeft (48));
-    bar.removeFromLeft (4);
-    exportButton.setBounds (bar.removeFromLeft (72));
-    bar.removeFromLeft (12);
-    progressBar.setBounds (bar.removeFromRight (180));
-    status.setBounds (bar);
-    auto row2 = area.removeFromTop (36).reduced (8, 5);
-    toolBox.setBounds (row2.removeFromLeft (150));
-    row2.removeFromLeft (16);
-    rootBox.setBounds (row2.removeFromLeft (64));
-    row2.removeFromLeft (4);
-    scaleBox.setBounds (row2.removeFromLeft (140));
-    row2.removeFromLeft (4);
-    detectKeyButton.setBounds (row2.removeFromLeft (60));
-    row2.removeFromLeft (12);
-    engineBox.setBounds (row2.removeFromLeft (150));
-    row2.removeFromLeft (12);
-    referenceLabel.setBounds (row2.removeFromLeft (28));
-    referenceSlider.setBounds (row2.removeFromLeft (170));
-    row2.removeFromLeft (16);
-    correctButton.setBounds (row2.removeFromRight (80));
-    row2.removeFromRight (8);
-    correctDriftSlider.setBounds (row2.removeFromRight (150));
-    driftLabel.setBounds (row2.removeFromRight (40));
-    correctPitchSlider.setBounds (row2.removeFromRight (150));
-    pitchLabel.setBounds (row2.removeFromRight (44));
 
-    inspector.setBounds (area.removeFromRight (260));
+    // ---- Header ----
+    headerArea = area.removeFromTop (headerHeight);
+    auto header = headerArea.reduced (gap * 2, 12).withTrimmedLeft (110);
+    captureButton.setBounds (header.removeFromLeft (100));
+    header.removeFromLeft (gap);
+    openButton.setBounds (header.removeFromLeft (86));
+    header.removeFromLeft (gap * 2);
+    playButton.setBounds (header.removeFromLeft (44));
+    header.removeFromLeft (4);
+    loopButton.setBounds (header.removeFromLeft (38));
+    header.removeFromLeft (4);
+    originalButton.setBounds (header.removeFromLeft (70));
+
+    exportButton.setBounds (header.removeFromRight (94));
+    header.removeFromRight (gap * 2);
+    fitButton.setBounds (header.removeFromRight (38));
+    header.removeFromRight (4);
+    redoButton.setBounds (header.removeFromRight (38));
+    header.removeFromRight (4);
+    undoButton.setBounds (header.removeFromRight (38));
+    header.removeFromRight (gap * 2);
+
+    header.removeFromLeft (gap * 2);
+    statusPill = header;
+    auto pill = statusPill.reduced (14, 0).withTrimmedLeft (16);
+    progressBar.setBounds (pill.removeFromRight (std::min (160, pill.getWidth() / 3)).reduced (0, 10));
+    status.setBounds (pill);
+
+    // ---- Toolbar ----
+    toolbarArea = area.removeFromTop (toolbarHeight);
+    auto bar = toolbarArea.reduced (gap * 2, 8);
+    toolbarGroups[0] = bar.withWidth (static_cast<int> (toolButtons.size()) * 38);
+    for (auto& b : toolButtons)
+    {
+        b->setBounds (bar.removeFromLeft (34));
+        bar.removeFromLeft (4);
+    }
+    bar.removeFromLeft (gap * 2);
+    toolbarGroups[1] = bar.withWidth (150);
+    snapBox.setBounds (bar.removeFromLeft (150));
+    bar.removeFromLeft (gap * 2);
+    toolbarGroups[2] = bar;
+    rootBox.setBounds (bar.removeFromLeft (66));
+    bar.removeFromLeft (4);
+    scaleBox.setBounds (bar.removeFromLeft (150));
+    bar.removeFromLeft (4);
+    detectKeyButton.setBounds (bar.removeFromLeft (64));
+    bar.removeFromLeft (gap * 2 + 26); // room for the "A4" label
+    referenceSlider.setBounds (bar.removeFromLeft (200));
+    engineBox.setBounds (bar.removeFromRight (160));
+    toolbarGroups[3] = engineBox.getBounds();
+
+    // ---- Side panel ----
+    sideArea = area.removeFromRight (sideWidth);
+    auto side = sideArea.reduced (12);
+    correctionCard = side.removeFromBottom (206);
+    side.removeFromBottom (12);
+    inspectorCard = side;
+    inspector.setBounds (inspectorCard.reduced (4, 24).withTrimmedBottom (-20));
+
+    auto card = correctionCard.reduced (14).withTrimmedTop (24);
+    correctPitchSlider.setBounds (card.removeFromTop (30).withTrimmedLeft (52));
+    card.removeFromTop (6);
+    correctDriftSlider.setBounds (card.removeFromTop (30).withTrimmedLeft (52));
+    card.removeFromTop (12);
+    correctButton.setBounds (card.removeFromTop (34));
+
     pianoRoll.setBounds (area);
+}
+
+void MelismaEditor::selectTool (ui::PianoRoll::Tool tool)
+{
+    pianoRoll.setTool (tool);
+    pianoRoll.grabKeyboardFocus();
+}
+
+void MelismaEditor::fileDragEnter (const juce::StringArray&, int, int)
+{
+    fileDragOver = true;
+    repaint();
+}
+
+void MelismaEditor::fileDragExit (const juce::StringArray&)
+{
+    fileDragOver = false;
+    repaint();
+}
+
+void MelismaEditor::togglePlay()
+{
+    melismaProcessor.setPlaying (!melismaProcessor.isPlaying());
+    updateButtons();
+}
+
+void MelismaEditor::updateButtons()
+{
+    const bool playingNow = melismaProcessor.isPlaying();
+    playButton.setIcon (playingNow ? ui::icons::Icon::stop : ui::icons::Icon::play);
+    playButton.setToggleState (playingNow, juce::dontSendNotification);
+    undoButton.setEnabled (pianoRoll.history().canUndo());
+    redoButton.setEnabled (pianoRoll.history().canRedo());
+    undoButton.setTooltip ("Undo " + juce::String (pianoRoll.history().undoName()) + " (cmd+Z)");
+    redoButton.setTooltip ("Redo " + juce::String (pianoRoll.history().redoName()) + " (shift+cmd+Z)");
+    const bool hasTake = melismaProcessor.currentTake() != nullptr;
+    exportButton.setEnabled (hasTake);
+    correctButton.setEnabled (hasTake);
+    fitButton.setEnabled (hasTake);
+}
+
+void MelismaEditor::timerCallback()
+{
+    if (melismaProcessor.takeNewTake())
+    {
+        showTake();
+    }
+
+    progress = melismaProcessor.analysisProgress();
+    progressBar.setVisible (progress >= 0.0);
+    if (const auto text = captureStatus(); text.isNotEmpty())
+    {
+        status.setText (text, juce::dontSendNotification);
+    }
+    repaint (statusPill); // the state dot
+
+    // The A/B parameter can be automated by the host.
+    originalButton.setToggleState (melismaProcessor.isBypassingEdits(), juce::dontSendNotification);
+
+    const auto tempo = melismaProcessor.tempo();
+    pianoRoll.setTempoGrid (tempo.bpm, tempo.numerator, tempo.denominator, tempo.ppqAtTakeStart);
+
+    pianoRoll.setPlayheadSeconds (melismaProcessor.outputToSourceSeconds (melismaProcessor.playheadSeconds()));
+    if (playButton.getToggleState() != melismaProcessor.isPlaying())
+    {
+        updateButtons(); // playback stopped by itself (end of take)
+    }
 }
 
 bool MelismaEditor::keyPressed (const juce::KeyPress& key)
@@ -368,11 +559,9 @@ juce::String MelismaEditor::captureStatus() const
         case State::idle:
             return "Open a file, or press Capture and play the host";
         case State::armed:
-            return juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f"))
-                   + " Ready to capture: start playback in the host";
+            return "Ready to capture: start playback in the host";
         case State::recording:
-            return juce::String (juce::CharPointer_UTF8 ("\xe2\x97\x8f")) + " Recording "
-                   + juce::String (melismaProcessor.capturedSeconds(), 1) + " s - stop the host when done";
+            return "Recording " + juce::String (melismaProcessor.capturedSeconds(), 1) + " s - stop the host when done";
         case State::analysing:
             return "Analysing...";
         case State::ready:
@@ -425,45 +614,4 @@ void MelismaEditor::applyCorrection()
     pianoRoll.pushCommand (editor::applyCorrection (*take, ids, settings));
 }
 
-void MelismaEditor::togglePlay()
-{
-    melismaProcessor.setPlaying (!melismaProcessor.isPlaying());
-    updateButtons();
-}
-
-void MelismaEditor::updateButtons()
-{
-    playButton.setButtonText (melismaProcessor.isPlaying() ? "Stop" : "Play");
-    undoButton.setEnabled (pianoRoll.history().canUndo());
-    redoButton.setEnabled (pianoRoll.history().canRedo());
-    undoButton.setTooltip (juce::String (pianoRoll.history().undoName()));
-    redoButton.setTooltip (juce::String (pianoRoll.history().redoName()));
-}
-
-void MelismaEditor::timerCallback()
-{
-    if (melismaProcessor.takeNewTake())
-    {
-        showTake();
-    }
-
-    progress = melismaProcessor.analysisProgress();
-    progressBar.setVisible (progress >= 0.0);
-    if (const auto text = captureStatus(); text.isNotEmpty())
-    {
-        status.setText (text, juce::dontSendNotification);
-    }
-
-    // The A/B parameter can be automated by the host.
-    originalButton.setToggleState (melismaProcessor.isBypassingEdits(), juce::dontSendNotification);
-
-    const auto tempo = melismaProcessor.tempo();
-    pianoRoll.setTempoGrid (tempo.bpm, tempo.numerator, tempo.denominator, tempo.ppqAtTakeStart);
-
-    pianoRoll.setPlayheadSeconds (melismaProcessor.outputToSourceSeconds (melismaProcessor.playheadSeconds()));
-    if (playButton.getButtonText() == "Stop" && !melismaProcessor.isPlaying())
-    {
-        updateButtons(); // playback reached the end
-    }
-}
 } // namespace melisma::plugin

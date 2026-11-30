@@ -98,6 +98,7 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void mouseMagnify (const juce::MouseEvent&, float scaleFactor) override;
@@ -153,6 +154,7 @@ private:
     DragMode dragMode = DragMode::none;
     editor::EditSnapshot dragSnapshot;
     std::optional<model::NoteId> dragNote;
+    std::optional<model::NoteId> hoveredNote;
     model::NoteEdits dragNoteStartEdits;
     double dragStartMidi = 0.0;
     double dragStartSeconds = 0.0;
