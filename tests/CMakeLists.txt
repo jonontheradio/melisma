@@ -33,6 +33,7 @@ add_executable(melisma_tests
     core/editor/EditHistoryTests.cpp
     core/editor/SelectionTests.cpp
     core/editor/ViewportTests.cpp
+    core/model/MidiExportTests.cpp
     core/model/SplitJoinTests.cpp
     core/model/TakeSerializerTests.cpp
     core/model/TakeTests.cpp

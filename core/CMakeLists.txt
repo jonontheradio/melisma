@@ -34,6 +34,7 @@ target_sources(melisma_core
         src/editor/Selection.cpp
         src/editor/Snapping.cpp
         src/editor/Viewport.cpp
+        src/model/MidiExport.cpp
         src/model/Take.cpp
         src/model/TakeSerializer.cpp
         src/music/Scale.cpp

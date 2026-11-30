@@ -38,6 +38,10 @@ private:
     void chooseFile();
     void togglePlay();
     void exportWav();
+    /** Writes the take's notes as a MIDI file; returns an error message or empty. */
+    juce::String writeMidi (const juce::File& file);
+    void dragMidi();
+    void saveMidi();
     void updateButtons();
     void updateTuning();
     void detectKey();
@@ -71,6 +75,8 @@ private:
     ui::IconButton redoButton{"Redo (shift+cmd+Z)", ui::icons::Icon::redo};
     ui::IconButton fitButton{"Fit the take in view", ui::icons::Icon::fit};
     ui::IconButton exportButton{"Export the edited take as WAV", ui::icons::Icon::exportFile, "Export"};
+    ui::IconButton midiButton{"Drag the melody into Ableton as a MIDI clip, or click to save a .mid file",
+                              ui::icons::Icon::midi, "MIDI"};
     juce::Label status;
     double progress = -1.0;
     juce::ProgressBar progressBar{progress};

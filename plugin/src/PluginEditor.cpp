@@ -5,6 +5,7 @@
 
 #include <melisma/core/Version.h>
 #include <melisma/core/editor/Correction.h>
+#include <melisma/core/model/MidiExport.h>
 #include <melisma/core/music/Scale.h>
 
 #include <algorithm>
@@ -66,6 +67,7 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
                                                            &redoButton,
                                                            &fitButton,
                                                            &exportButton,
+                                                           &midiButton,
                                                            &status,
                                                            &snapBox,
                                                            &rootBox,
@@ -99,6 +101,8 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     redoButton.onClick = [this] { pianoRoll.redo(); };
     fitButton.onClick = [this] { pianoRoll.fitToContent(); };
     exportButton.onClick = [this] { exportWav(); };
+    midiButton.onClick = [this] { saveMidi(); };
+    midiButton.onDragOut = [this] { dragMidi(); };
     status.setFont (ui::theme::font (13.0f));
     status.setColour (juce::Label::textColourId, ui::theme::textDim);
     status.setJustificationType (juce::Justification::centredLeft);
@@ -324,6 +328,8 @@ void MelismaEditor::resized()
     originalButton.setBounds (header.removeFromLeft (70));
 
     exportButton.setBounds (header.removeFromRight (94));
+    header.removeFromRight (4);
+    midiButton.setBounds (header.removeFromRight (82));
     header.removeFromRight (gap * 2);
     fitButton.setBounds (header.removeFromRight (38));
     header.removeFromRight (4);
@@ -434,6 +440,7 @@ void MelismaEditor::updateButtons()
     redoButton.setTooltip ("Redo " + juce::String (pianoRoll.history().redoName()) + " (shift+cmd+Z)");
     const bool hasTake = melismaProcessor.currentTake() != nullptr;
     exportButton.setEnabled (hasTake);
+    midiButton.setEnabled (hasTake);
     correctButton.setEnabled (hasTake);
     fitButton.setEnabled (hasTake);
 }
@@ -554,6 +561,75 @@ void MelismaEditor::exportWav()
                                   return;
                               }
                               const auto error = adapters::writeWavFile (*render, file.withFileExtension (".wav"), 24);
+                              status.setText (error.isEmpty() ? "Exported " + file.getFileName() : error,
+                                              juce::dontSendNotification);
+                          });
+    // NOLINTEND(bugprone-signed-bitwise)
+}
+
+juce::String MelismaEditor::writeMidi (const juce::File& file)
+{
+    const auto* take = melismaProcessor.currentTake();
+    if (take == nullptr || take->notes().empty())
+    {
+        return "No notes to export yet";
+    }
+    model::MidiExportSettings settings;
+    settings.referenceHz = referenceSlider.getValue();
+    if (const auto tempo = melismaProcessor.tempo(); tempo.valid())
+    {
+        // Keep the take where it lies in its bar, so the clip lines up when dropped on a bar line.
+        settings.bpm = tempo.bpm;
+        settings.numerator = tempo.numerator;
+        settings.denominator = tempo.denominator;
+        settings.startOffsetBeats = std::max (0.0, tempo.ppqAtTakeStart - tempo.barStartPpq);
+    }
+    const auto bytes = model::exportMidi (*take, settings);
+    file.deleteFile();
+    if (!file.replaceWithData (bytes.data(), bytes.size()))
+    {
+        return "Could not write " + file.getFullPathName();
+    }
+    return {};
+}
+
+void MelismaEditor::dragMidi()
+{
+    const auto name = juce::File (melismaProcessor.loadedFileName()).getFileNameWithoutExtension();
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                          .getChildFile ((name.isEmpty() ? juce::String ("Melisma") : name) + " melody.mid");
+    if (const auto error = writeMidi (file); error.isNotEmpty())
+    {
+        status.setText (error, juce::dontSendNotification);
+        return;
+    }
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({file.getFullPathName()}, false, this);
+}
+
+void MelismaEditor::saveMidi()
+{
+    if (melismaProcessor.currentTake() == nullptr)
+    {
+        status.setText ("No notes to export yet", juce::dontSendNotification);
+        return;
+    }
+    const auto suggested =
+        juce::File::getSpecialLocation (juce::File::userMusicDirectory)
+            .getChildFile (juce::File (melismaProcessor.loadedFileName()).getFileNameWithoutExtension()
+                           + " (Melisma).mid");
+    chooser = std::make_unique<juce::FileChooser> ("Export the melody as MIDI", suggested, "*.mid");
+    // JUCE's chooser flags are an int bitmask.
+    // NOLINTBEGIN(bugprone-signed-bitwise)
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const juce::FileChooser& fc)
+                          {
+                              if (fc.getResult() == juce::File{})
+                              {
+                                  return;
+                              }
+                              const auto file = fc.getResult().withFileExtension (".mid");
+                              const auto error = writeMidi (file);
                               status.setText (error.isEmpty() ? "Exported " + file.getFileName() : error,
                                               juce::dontSendNotification);
                           });

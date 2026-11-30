@@ -5,6 +5,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <functional>
 #include <utility>
 
 namespace melisma::ui
@@ -42,6 +43,35 @@ public:
         repaint();
     }
 
+    /** When set, dragging out of the button calls this (e.g. to start an
+        external file drag) instead of clicking. */
+    std::function<void()> onDragOut;
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (onDragOut && !dragStarted && e.getDistanceFromDragStart() > 6)
+        {
+            dragStarted = true;
+            setState (juce::Button::buttonNormal);
+            onDragOut();
+            return;
+        }
+        if (!dragStarted)
+        {
+            juce::Button::mouseDrag (e);
+        }
+    }
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (std::exchange (dragStarted, false))
+        {
+            setState (juce::Button::buttonNormal); // a drag is not a click
+            return;
+        }
+        juce::Button::mouseUp (e);
+    }
+
     void paintButton (juce::Graphics& g, bool highlighted, bool down) override
     {
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
@@ -77,6 +107,7 @@ public:
     }
 
 private:
+    bool dragStarted = false;
     icons::Icon icon;
     juce::String label;
     juce::Colour onColour = theme::accent;

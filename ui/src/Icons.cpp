@@ -150,6 +150,12 @@ juce::Path path (Icon icon)
             p.addRoundedRectangle (3.5f, 6.0f, 7.5f, 12.0f, 1.5f);
             p.addRoundedRectangle (13.0f, 6.0f, 7.5f, 12.0f, 1.5f);
             break;
+        case Icon::midi: // eighth note
+            p.addEllipse (4.5f, 14.5f, 7.0f, 5.5f);
+            p.startNewSubPath (11.5f, 17.0f);
+            p.lineTo (11.5f, 4.0f);
+            p.quadraticTo (14.0f, 8.0f, 18.5f, 9.0f);
+            break;
         case Icon::wand:
             p.startNewSubPath (4.0f, 20.0f);
             p.lineTo (15.0f, 9.0f);
