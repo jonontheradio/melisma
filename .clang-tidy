@@ -26,6 +26,7 @@ Checks: >
   -modernize-use-trailing-return-type,
   -modernize-use-nodiscard,
   -modernize-use-designated-initializers,
+  -modernize-return-braced-init-list,
   performance-*,
   portability-*,
   -portability-avoid-pragma-once,
@@ -38,6 +39,7 @@ Checks: >
   -readability-convert-member-functions-to-static,
   -readability-math-missing-parentheses,
   -readability-named-parameter,
+  -readability-avoid-nested-conditional-operator,
   -readability-trailing-comma
 
 WarningsAsErrors: ''

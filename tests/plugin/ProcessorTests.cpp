@@ -275,7 +275,7 @@ TEST_CASE ("Plugin: the editor builds, shows a take and its inspector", "[plugin
 
     const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
     REQUIRE (editor != nullptr);
-    editor->setSize (1400, 760);
+    editor->setSize (1500, 820);
 
     // Find the piano roll and drive it like a user would.
     melisma::ui::PianoRoll* roll = nullptr;

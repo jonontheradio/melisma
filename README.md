@@ -2,7 +2,9 @@
 
 Editor de tono y tiempo por notas, de código abierto, hecho desde cero en C++. Inspirado en los editores de afinación "por blobs": detecta cada nota de una voz y te deja moverla, estirarla y afinarla sin que suene robótico.
 
-> 🚧 **En desarrollo temprano.** Todavía no hay nada usable; mira el [plan de acción](docs/PLAN.md) y los [milestones](https://github.com/jonontheradio/melisma/milestones).
+![Melisma](docs/screenshot.png)
+
+> 🚧 **En desarrollo activo.** Ya funcionan el análisis de voz, la edición por notas, la resíntesis y el modo captura dentro de Ableton (VST3/AU). Aún no hay instaladores. Mira el [plan de acción](docs/PLAN.md) y los [milestones](https://github.com/jonontheradio/melisma/milestones).
 
 ## Objetivos
 

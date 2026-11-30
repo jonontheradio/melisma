@@ -1,14 +1,21 @@
 #pragma once
 
+#include "IconButton.h"
 #include "Inspector.h"
+#include "MelismaLookAndFeel.h"
 #include "PianoRoll.h"
 #include "PluginProcessor.h"
 
+#include <array>
 #include <memory>
 
 namespace melisma::plugin
 {
-/** Main window: toolbar (open, transport, snap, undo/redo, fit) and the piano roll. */
+/** Main window.
+      header   : brand, transport (capture, open, play, loop, A/B), status, history, export
+      toolbar  : editing tools, snap, key and scale, A4, engine
+      side     : note inspector and correction macro (cards)
+      centre   : piano roll */
 class MelismaEditor final : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
@@ -21,6 +28,8 @@ public:
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
+    void fileDragEnter (const juce::StringArray& files, int x, int y) override;
+    void fileDragExit (const juce::StringArray& files) override;
 
 private:
     void timerCallback() override;
@@ -36,41 +45,51 @@ private:
     void showTake();
     void restoreSettings();
     void saveSettings();
+    void selectTool (ui::PianoRoll::Tool tool);
     juce::String captureStatus() const;
+
+    // Layout regions (computed in resized, used by paint).
+    juce::Rectangle<int> headerArea, toolbarArea, sideArea, statusPill, inspectorCard, correctionCard;
+    std::array<juce::Rectangle<int>, 4> toolbarGroups;
+
+    ui::MelismaLookAndFeel lookAndFeel;
+    juce::TooltipWindow tooltips{this, 600};
 
     MelismaProcessor& melismaProcessor;
     ui::PianoRoll pianoRoll;
     ui::Inspector inspector{pianoRoll};
 
-    juce::TextButton captureButton{"Capture"};
-    juce::TextButton openButton{"Open..."};
-    juce::TextButton playButton{"Play"};
-    juce::ToggleButton loopButton{"Loop"};
-    juce::ToggleButton originalButton{"Original"};
-    juce::ComboBox snapBox;
-    juce::TextButton undoButton{"Undo"};
-    juce::TextButton redoButton{"Redo"};
-    juce::TextButton fitButton{"Fit"};
-    juce::TextButton exportButton{"Export..."};
+    // Header.
+    ui::IconButton captureButton{"Capture a new take on the next host playback", ui::icons::Icon::record, "Capture"};
+    ui::IconButton openButton{"Open an audio file", ui::icons::Icon::open, "Open"};
+    ui::IconButton playButton{"Play / stop (space)", ui::icons::Icon::play};
+    ui::IconButton loopButton{"Loop playback", ui::icons::Icon::loop};
+    ui::IconButton originalButton{"Hear the original (A/B)", ui::icons::Icon::compare, "A/B"};
+    ui::IconButton undoButton{"Undo (cmd+Z)", ui::icons::Icon::undo};
+    ui::IconButton redoButton{"Redo (shift+cmd+Z)", ui::icons::Icon::redo};
+    ui::IconButton fitButton{"Fit the take in view", ui::icons::Icon::fit};
+    ui::IconButton exportButton{"Export the edited take as WAV", ui::icons::Icon::exportFile, "Export"};
     juce::Label status;
-
-    // Second row: tools, key and the correction macro.
-    juce::ComboBox toolBox;
-    juce::ComboBox rootBox;
-    juce::ComboBox scaleBox;
-    juce::TextButton detectKeyButton{"Detect"};
-    juce::ComboBox engineBox;
-    juce::Slider referenceSlider;
-    juce::Slider correctPitchSlider;
-    juce::Slider correctDriftSlider;
-    juce::TextButton correctButton{"Correct"};
-    juce::Label referenceLabel{{}, "A4"};
-    juce::Label pitchLabel{{}, "Pitch"};
-    juce::Label driftLabel{{}, "Drift"};
     double progress = -1.0;
     juce::ProgressBar progressBar{progress};
 
+    // Toolbar.
+    std::array<std::unique_ptr<ui::IconButton>, 7> toolButtons;
+    juce::ComboBox snapBox;
+    juce::ComboBox rootBox;
+    juce::ComboBox scaleBox;
+    juce::TextButton detectKeyButton{"Detect"};
+    juce::Slider referenceSlider;
+    juce::ComboBox engineBox;
+
+    // Correction card.
+    juce::Slider correctPitchSlider;
+    juce::Slider correctDriftSlider;
+    ui::IconButton correctButton{"Move the selected notes (or all) towards the scale and flatten their drift",
+                                 ui::icons::Icon::wand, "Correct"};
+
     std::unique_ptr<juce::FileChooser> chooser;
+    bool fileDragOver = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MelismaEditor)
 };
