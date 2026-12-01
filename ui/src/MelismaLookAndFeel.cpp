@@ -40,7 +40,15 @@ void MelismaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& 
 {
     const auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
     const bool on = button.getToggleState();
-    auto fill = on ? theme::accent : (highlighted ? theme::raisedHover : theme::raised);
+    const auto base = button.findColour (juce::TextButton::buttonColourId);
+    auto fill =
+        on ? button.findColour (juce::TextButton::buttonOnColourId) : (highlighted ? base.brighter (0.08f) : base);
+    if (button.getRadioGroupId() != 0)
+    {
+        // Segmented control: the selected segment is a raised chip, the others are flat.
+        fill = on ? theme::raisedHover.brighter (0.12f)
+                  : (highlighted ? theme::raisedHover.withAlpha (0.6f) : juce::Colours::transparentBlack);
+    }
     if (down)
     {
         fill = fill.brighter (0.08f);
@@ -51,17 +59,13 @@ void MelismaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& 
     }
     g.setColour (fill);
     g.fillRoundedRectangle (bounds, theme::smallRadius);
-    if (!on)
-    {
-        g.setColour (theme::border);
-        g.drawRoundedRectangle (bounds, theme::smallRadius, 1.0f);
-    }
 }
 
 void MelismaLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool)
 {
     g.setFont (getTextButtonFont (button, button.getHeight()));
-    const auto colour = button.getToggleState() ? juce::Colours::white : theme::text;
+    const bool segmented = button.getRadioGroupId() != 0;
+    const auto colour = button.getToggleState() ? juce::Colours::white : (segmented ? theme::textDim : theme::text);
     g.setColour (button.isEnabled() ? colour : theme::textFaint);
     g.drawText (button.getButtonText(), button.getLocalBounds(), juce::Justification::centred);
 }
@@ -78,8 +82,11 @@ void MelismaLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height,
         juce::Rectangle<float> (0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height)).reduced (0.5f);
     g.setColour (box.isMouseOver (true) ? theme::raisedHover : theme::raised);
     g.fillRoundedRectangle (bounds, theme::smallRadius);
-    g.setColour (box.hasKeyboardFocus (true) ? theme::accent : theme::border);
-    g.drawRoundedRectangle (bounds, theme::smallRadius, 1.0f);
+    if (box.hasKeyboardFocus (true))
+    {
+        g.setColour (theme::accent.withAlpha (0.7f));
+        g.drawRoundedRectangle (bounds, theme::smallRadius, 1.0f);
+    }
 
     // Chevron.
     const float cx = static_cast<float> (width) - 14.0f;
@@ -112,19 +119,27 @@ void MelismaLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int 
         return;
     }
     const float cy = static_cast<float> (y) + static_cast<float> (height) * 0.5f;
-    const auto track = juce::Rectangle<float> (static_cast<float> (x), cy - 2.0f, static_cast<float> (width), 4.0f);
+    const auto track = juce::Rectangle<float> (static_cast<float> (x), cy - 1.5f, static_cast<float> (width), 3.0f);
     g.setColour (theme::border);
-    g.fillRoundedRectangle (track, 2.0f);
+    g.fillRoundedRectangle (track, 1.5f);
 
     // Fill from the default value (centre for bipolar ranges) to the thumb.
     const double zeroValue = slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0 ? 0.0 : slider.getMinimum();
     const auto zeroX = slider.getPositionOfValue (zeroValue);
     const auto fill =
-        juce::Rectangle<float> (std::min (zeroX, sliderPos), cy - 2.0f, std::abs (sliderPos - zeroX), 4.0f);
+        juce::Rectangle<float> (std::min (zeroX, sliderPos), cy - 1.5f, std::abs (sliderPos - zeroX), 3.0f);
     g.setColour (slider.isEnabled() ? theme::accent : theme::textFaint);
-    g.fillRoundedRectangle (fill, 2.0f);
+    g.fillRoundedRectangle (fill, 1.5f);
 
-    const float r = slider.isMouseOverOrDragging() ? 7.0f : 6.0f;
+    const bool active = slider.isMouseOverOrDragging() && slider.isEnabled();
+    const float r = active ? 7.0f : 6.0f;
+    if (active)
+    {
+        g.setColour (theme::accent.withAlpha (0.25f));
+        g.fillEllipse (sliderPos - r - 4.0f, cy - r - 4.0f, 2.0f * r + 8.0f, 2.0f * r + 8.0f);
+    }
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillEllipse (sliderPos - r, cy - r + 1.0f, 2.0f * r, 2.0f * r);
     g.setColour (slider.isEnabled() ? juce::Colours::white : theme::textDim);
     g.fillEllipse (sliderPos - r, cy - r, 2.0f * r, 2.0f * r);
 }
@@ -145,6 +160,7 @@ void MelismaLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, 
     g.fillAll (theme::raised);
     g.setColour (theme::border);
     g.drawRect (0, 0, width, height);
+    // (Native menus cannot be rounded; keep a crisp edge.)
 }
 
 juce::Font MelismaLookAndFeel::getPopupMenuFont()

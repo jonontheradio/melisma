@@ -60,6 +60,7 @@ private:
     // Layout regions (computed in resized, used by paint).
     juce::Rectangle<int> headerArea, toolbarArea, sideArea, statusPill, inspectorCard, correctionCard;
     std::array<juce::Rectangle<int>, 4> toolbarGroups;
+    juce::Rectangle<int> brandArea, transportSegment, historySegment, toolsSegment, tabsSegment;
 
     ui::MelismaLookAndFeel lookAndFeel;
     juce::TooltipWindow tooltips{this, 600};

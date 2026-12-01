@@ -40,7 +40,7 @@ private:
     juce::Label title;
     juce::Label details;
     std::array<Row, 6> rows;
-    juce::ToggleButton muteButton{"Mute"};
+    juce::TextButton muteButton{"Mute"};
     editor::EditSnapshot dragSnapshot;
     bool dragging = false;
     bool updating = false;
