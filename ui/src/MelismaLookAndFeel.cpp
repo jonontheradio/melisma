@@ -2,6 +2,8 @@
 
 #include "Theme.h"
 
+#include <algorithm>
+
 namespace melisma::ui
 {
 MelismaLookAndFeel::MelismaLookAndFeel()

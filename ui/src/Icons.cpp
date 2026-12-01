@@ -1,5 +1,6 @@
 #include "Icons.h"
 
+#include <algorithm>
 #include <numbers>
 
 namespace melisma::ui::icons
