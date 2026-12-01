@@ -1,5 +1,11 @@
 # Melisma plugin: VST3 / AU / Standalone, built from one AudioProcessor.
 
+# Audio Units only exist on macOS.
+set(MELISMA_PLUGIN_FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND MELISMA_PLUGIN_FORMATS AU)
+endif()
+
 option(MELISMA_COPY_PLUGIN_AFTER_BUILD
     "Copy the VST3/AU bundles to ~/Library/Audio/Plug-Ins after building" OFF)
 
@@ -11,7 +17,7 @@ juce_add_plugin(Melisma
     BUNDLE_ID                 "io.github.jonontheradio.melisma"
     PLUGIN_MANUFACTURER_CODE  Mlsm      # 4 chars, at least one uppercase
     PLUGIN_CODE               Mls1      # 4 chars, unique per manufacturer
-    FORMATS                   VST3 AU Standalone
+    FORMATS                   ${MELISMA_PLUGIN_FORMATS}
     IS_SYNTH                  FALSE
     NEEDS_MIDI_INPUT          FALSE
     NEEDS_MIDI_OUTPUT         FALSE

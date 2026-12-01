@@ -9,6 +9,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <exception>
