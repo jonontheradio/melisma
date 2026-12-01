@@ -985,7 +985,7 @@ void PianoRoll::mouseUp (const juce::MouseEvent&)
 
 void PianoRoll::mouseMove (const juce::MouseEvent& e)
 {
-    auto cursor = juce::MouseCursor::NormalCursor;
+    auto cursorType = juce::MouseCursor::NormalCursor;
     const auto* n = noteAtPoint (e.position);
     const auto hover = n != nullptr ? std::optional<model::NoteId> (n->id) : std::nullopt;
     if (hover != hoveredNote)
@@ -995,24 +995,24 @@ void PianoRoll::mouseMove (const juce::MouseEvent& e)
     }
     if (n != nullptr && tool == Tool::split)
     {
-        cursor = juce::MouseCursor::IBeamCursor;
+        cursorType = juce::MouseCursor::IBeamCursor;
     }
     else if (n != nullptr && tool == Tool::transition)
     {
-        cursor = juce::MouseCursor::LeftRightResizeCursor;
+        cursorType = juce::MouseCursor::LeftRightResizeCursor;
     }
     else if (n != nullptr && tool != Tool::main)
     {
-        cursor = juce::MouseCursor::UpDownResizeCursor;
+        cursorType = juce::MouseCursor::UpDownResizeCursor;
     }
     else if (n != nullptr)
     {
         const auto mode = modeForPress (e, *n);
-        cursor = (mode == DragMode::stretchStart || mode == DragMode::stretchEnd)
-                     ? juce::MouseCursor::LeftRightResizeCursor
-                     : juce::MouseCursor::UpDownResizeCursor;
+        cursorType = (mode == DragMode::stretchStart || mode == DragMode::stretchEnd)
+                         ? juce::MouseCursor::LeftRightResizeCursor
+                         : juce::MouseCursor::UpDownResizeCursor;
     }
-    setMouseCursor (cursor);
+    setMouseCursor (cursorType);
 }
 
 void PianoRoll::mouseExit (const juce::MouseEvent&)
