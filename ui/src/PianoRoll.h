@@ -8,6 +8,7 @@
 #include <melisma/core/editor/Viewport.h>
 #include <melisma/core/model/Take.h>
 #include <melisma/core/music/Scale.h>
+#include <melisma/core/synthesis/TargetPitch.h>
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -137,6 +138,12 @@ private:
     void forEachBeatLine (const std::function<void (double seconds, bool isBar, long barNumber)>& draw) const;
 
     model::Take* take = nullptr;
+
+    /** Pitch changes of the current edits (for drawing the edited pitch
+        curve), recomputed only when the edits change. */
+    const synthesis::FrameChanges& editedChanges() const;
+    mutable synthesis::FrameChanges changesCache;
+    mutable std::uint64_t changesKey = 0;
     NoteEnvelopes envelopes;
     editor::Viewport viewport;
     editor::Selection noteSelection;

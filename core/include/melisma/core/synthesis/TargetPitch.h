@@ -24,7 +24,8 @@ struct FrameChanges
     follows its edits:
       target = detected + offset + driftAmount * drift + vibratoAmount * vibrato
     where the deviation of the real pitch from the note centre is split into
-    slow drift (< ~3 Hz) and faster vibrato. Between adjacent notes the
+    slow drift and vibrato with two moving averages one vibrato period long
+    (the period is measured per note), which cancel the vibrato exactly. Between adjacent notes the
     offset glides over each note's edits.transitionSeconds; gain and formant
     changes are smoothed over `transitionSeconds`. */
 FrameChanges computeFrameChanges (const model::Take& take, double transitionSeconds = 0.03);
