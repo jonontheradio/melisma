@@ -45,6 +45,10 @@ add_library(melisma_world STATIC
     "${world_SOURCE_DIR}/src/synthesis.cpp")
 target_include_directories(melisma_world SYSTEM PUBLIC "${world_SOURCE_DIR}/src")
 set_target_properties(melisma_world PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(NOT MSVC)
-    target_compile_options(melisma_world PRIVATE -w) # third-party: no warnings
+# Third-party: no warnings, and never warnings-as-errors.
+set_target_properties(melisma_world PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
+if(MSVC)
+    target_compile_options(melisma_world PRIVATE /w)
+else()
+    target_compile_options(melisma_world PRIVATE -w)
 endif()

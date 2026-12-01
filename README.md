@@ -4,7 +4,13 @@ Editor de tono y tiempo por notas, de código abierto, hecho desde cero en C++. 
 
 ![Melisma](docs/screenshot.png)
 
-> 🚧 **En desarrollo activo.** Ya funcionan el análisis de voz, la edición por notas, la resíntesis y el modo captura dentro de Ableton (VST3/AU). Aún no hay instaladores. Mira el [plan de acción](docs/PLAN.md) y los [milestones](https://github.com/jonontheradio/melisma/milestones).
+## Descargar
+
+Instaladores para **macOS 11+** (Apple Silicon e Intel: VST3, AU y app) y **Windows 10/11** (VST3 y app) en [Releases](https://github.com/jonontheradio/melisma/releases).
+
+Cómo se usa, sobre todo en Ableton Live: **[manual de usuario](docs/MANUAL.md)**.
+
+> Proyecto en desarrollo activo: mira el [plan de acción](docs/PLAN.md) y los [milestones](https://github.com/jonontheradio/melisma/milestones).
 
 ## Objetivos
 
@@ -17,7 +23,8 @@ Editor de tono y tiempo por notas, de código abierto, hecho desde cero en C++. 
 
 1. **Análisis**: detecta la curva de tono (YIN/pYIN), separa las partes con y sin voz, y divide el audio en notas.
 2. **Edición**: cada nota es un "blob" en un piano roll; cambias tono, tiempo, deriva, vibrato, formantes y volumen.
-3. **Resíntesis**: reconstruye el audio con PSOLA (y más adelante con un vocoder), sin tocar nunca el original.
+3. **Resíntesis**: reconstruye el audio con PSOLA (o con el vocoder WORLD), sin tocar nunca el original.
+4. **Extras**: corrección automática a la escala, cuantizado al tempo, dobles y armonías, y exportación a MIDI.
 
 Los detalles, la arquitectura y todas las opciones configurables están en [docs/PLAN.md](docs/PLAN.md).
 
@@ -43,7 +50,7 @@ cmake --preset debug          # configura en build/debug (la primera vez descarg
 cmake --build --preset debug  # compila el plugin, la app y los tests
 ctest --preset debug          # ejecuta los tests
 ```
-Para una build optimizada, usa `release` en lugar de `debug`.
+Para una build optimizada, usa `release` en lugar de `debug`. En macOS, `release-universal` compila para arm64 y x86_64 a la vez.
 
 ### Qué se genera
 | Formato | Ruta |
@@ -59,7 +66,13 @@ cmake --preset debug -DMELISMA_COPY_PLUGIN_AFTER_BUILD=ON && cmake --build --pre
 Esto copia el VST3 a `~/Library/Audio/Plug-Ins/VST3` y el AU a `~/Library/Audio/Plug-Ins/Components`.
 En **Ableton Live**: *Settings → Plug-Ins →* activa *Use Audio Units v2* y *Use VST3 Plug-In System Folders* y pulsa *Rescan*.
 
-También puedes bajar los plugins ya compilados desde la pestaña **Actions** de GitHub, en los artefactos de cada build Release.
+También puedes bajar los instaladores de cada build desde la pestaña **Actions** de GitHub (artefactos `Melisma-macOS` y `Melisma-Windows`).
+
+### Instaladores y releases
+```bash
+tools/package-macos.sh build/release-universal 0.1.0 dist   # .pkg (VST3, AU, app) y .zip
+```
+En Windows, `installer/windows/Melisma.iss` (Inno Setup) crea el instalador. Para publicar una versión basta con subir una etiqueta `vX.Y.Z`: el workflow **Release** compila, empaqueta y crea el borrador de la release. Detalles, firma y notarización en [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Opciones de CMake
 | Opción | Por defecto | Qué hace |
