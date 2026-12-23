@@ -157,6 +157,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh dist
+          sed "s/<versión>/${{ needs.version.outputs.version }}/g" docs/RELEASE-NOTES.md > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag \
             --title "Melisma ${{ needs.version.outputs.version }}" \
-            --notes-file docs/RELEASE-NOTES.md
+            --notes-file notes.md

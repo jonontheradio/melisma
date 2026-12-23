@@ -111,6 +111,7 @@ private:
 
     std::unique_ptr<juce::FileChooser> chooser;
     bool fileDragOver = false;
+    bool settingsRestored = false; // until then nothing is saved: the controls still hold their defaults
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MelismaEditor)
 };

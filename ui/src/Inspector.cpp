@@ -4,11 +4,18 @@
 
 #include <melisma/core/Pitch.h>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
 namespace melisma::ui
 {
+namespace
+{
+constexpr int sidePadding = 10;
+constexpr int fullHeight = 36 + 50 + 8 + 6 * (16 + 20 + 8) + 4 + 28; // what the full layout needs
+} // namespace
+
 Inspector::Inspector (PianoRoll& roll)
     : pianoRoll (roll)
 {
@@ -167,7 +174,9 @@ void Inspector::paint (juce::Graphics& g)
 {
     for (auto& row : rows)
     {
-        const auto line = row.slider.getBounds().withHeight (16).translated (0, -15);
+        const auto slider = row.slider.getBounds();
+        const auto line = compact ? slider.withX (sidePadding).withRight (getWidth() - sidePadding)
+                                  : slider.withHeight (16).translated (0, -15);
         g.setColour (theme::textDim);
         g.setFont (theme::font (12.0f));
         g.drawText (row.name, line, juce::Justification::centredLeft);
@@ -179,7 +188,24 @@ void Inspector::paint (juce::Graphics& g)
 
 void Inspector::resized()
 {
-    auto area = getLocalBounds().reduced (10, 4);
+    auto area = getLocalBounds().reduced (sidePadding, 4);
+    // Short windows: one line per value, Mute beside the title, no details.
+    compact = area.getHeight() < fullHeight;
+    details.setVisible (!compact);
+    if (compact)
+    {
+        auto top = area.removeFromTop (28);
+        muteButton.setBounds (top.removeFromRight (70).reduced (0, 2));
+        title.setBounds (top);
+        area.removeFromTop (4);
+        const int rowHeight = std::min (32, area.getHeight() / static_cast<int> (rows.size()));
+        for (auto& row : rows)
+        {
+            row.slider.setBounds (area.removeFromTop (rowHeight).withTrimmedLeft (70).withTrimmedRight (62));
+        }
+        return;
+    }
+
     title.setBounds (area.removeFromTop (36));
     details.setBounds (area.removeFromTop (50));
     area.removeFromTop (8);

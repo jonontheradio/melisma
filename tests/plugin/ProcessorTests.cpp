@@ -1,6 +1,7 @@
 // End-to-end tests of the plugin's processor: file loading, background
 // analysis and rendering, playback, and the real-time rule that the audio
 // thread never allocates.
+#include "Inspector.h"
 #include "PianoRoll.h"
 #include "PluginProcessor.h"
 #include "TestSignals.h"
@@ -673,4 +674,79 @@ TEST_CASE ("Plugin: doubles and harmonies are rendered, mixed in stereo and save
     CHECK (same (buffer.getSample (1, 300), buffer.getSample (0, 300)));
 
     file.deleteFile();
+}
+
+TEST_CASE ("Plugin: the editor keeps its size, key and snap when reopened", "[plugin][editor][settings]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    MelismaProcessor p;
+    auto& s = p.editorSettings();
+
+    {
+        const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        CHECK (editor->getWidth() == 1400); // the default size on the first opening
+        CHECK (editor->getHeight() == 760);
+    }
+
+    s.setProperty ("width", 1500, nullptr);
+    s.setProperty ("height", 800, nullptr);
+    s.setProperty ("root", 3, nullptr);
+    s.setProperty ("scale", static_cast<int> (melisma::music::ScaleType::naturalMinor), nullptr);
+    s.setProperty ("referenceHz", 442.0, nullptr);
+    s.setProperty ("snap", 3, nullptr);
+    for (int opening = 0; opening < 2; ++opening)
+    {
+        const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+        CHECK (editor->getWidth() == 1500);
+        CHECK (editor->getHeight() == 800);
+        CHECK (static_cast<int> (s["root"]) == 3);
+        CHECK (static_cast<int> (s["scale"]) == static_cast<int> (melisma::music::ScaleType::naturalMinor));
+        CHECK (std::abs (static_cast<double> (s["referenceHz"]) - 442.0) < 1.0e-9);
+        CHECK (static_cast<int> (s["snap"]) == 3);
+        CHECK (p.tuning().scale.root == 3); // the harmonies keep following the key
+    }
+}
+
+TEST_CASE ("Plugin: every inspector control fits at the smallest window size", "[plugin][editor][layout]")
+{
+    const juce::ScopedJuceInitialiser_GUI gui;
+    MelismaProcessor p;
+    const std::unique_ptr<juce::AudioProcessorEditor> editor (p.createEditor());
+    REQUIRE (editor->getConstrainer() != nullptr);
+    for (const int height : {editor->getConstrainer()->getMinimumHeight(), 700, 760, 900})
+    {
+        editor->setSize (editor->getConstrainer()->getMinimumWidth(), height);
+        INFO ("window height " << height);
+        if (const auto dir = juce::SystemStats::getEnvironmentVariable ("MELISMA_SNAPSHOT_DIR", {}); dir.isNotEmpty())
+        {
+            const juce::File out (juce::File (dir).getChildFile ("editor-" + juce::String (height) + ".png"));
+            out.deleteFile();
+            juce::FileOutputStream stream (out);
+            juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()),
+                                                       stream);
+        }
+        for (const auto* child : editor->getChildren())
+        {
+            const auto* inspector = dynamic_cast<const melisma::ui::Inspector*> (child);
+            if (inspector == nullptr)
+            {
+                continue;
+            }
+            const auto& controls = inspector->getChildren();
+            for (int i = 0; i < controls.size(); ++i)
+            {
+                const auto b = controls[i]->getBounds();
+                if (!controls[i]->isVisible())
+                {
+                    continue;
+                }
+                CHECK (b.getHeight() >= 16);
+                CHECK (inspector->getLocalBounds().contains (b));
+                for (int k = i + 1; k < controls.size(); ++k)
+                {
+                    CHECK_FALSE ((controls[k]->isVisible() && b.intersects (controls[k]->getBounds())));
+                }
+            }
+        }
+    }
 }

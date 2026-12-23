@@ -12,7 +12,7 @@ Melisma es un editor de voz por notas: detecta las notas de una voz monofónica 
    - **VST3**, para Ableton Live;
    - **Audio Unit**, para Logic y GarageBand;
    - **la app independiente**.
-3. Si macOS dice que el instalador es de un desarrollador no identificado, haz clic derecho sobre el archivo → **Abrir** → **Abrir**. Solo ocurre con las versiones no firmadas.
+3. Si macOS bloquea el instalador por ser de un desarrollador no identificado, ve a *Ajustes del Sistema → Privacidad y seguridad* y pulsa **Abrir igualmente**. Solo ocurre con las versiones no firmadas.
 
 ### Windows (10 u 11, 64 bits)
 1. Descarga `Melisma-<versión>-Windows-Setup.exe`.
@@ -92,7 +92,7 @@ Primero elige la tonalidad en la barra: tónica y escala, o **Detect** para que 
 - **Pitch**: cuánto se acerca el centro de cada nota a la nota de la escala más cercana. El 100 % es afinación exacta; entre el 50 y el 80 % suena natural.
 - **Drift**: cuánto se aplanan las desviaciones lentas dentro de la nota. El **vibrato se conserva**.
 - **Correct** lo aplica a las notas seleccionadas, o a todas si no hay ninguna.
-- **Time** + **Quantize**: lleva el inicio de cada nota hacia la rejilla de tempo de Live (de 1/4 a 1/32), en la proporción indicada. La duración se conserva.
+- **Time** + **Quantize**: lleva el inicio de cada nota hacia la rejilla de tempo de Live (de 1/4 a 1/32), en la proporción indicada. Las notas largas van a la rejilla, los adornos cortos se recolocan entre ellas y las notas ligadas siguen ligadas: se estiran o acortan lo justo. Las notas separadas conservan su duración.
 
 Las dos son **absolutas**: siempre parten de cómo se cantó. Aplicarlas otra vez con el mismo valor da el mismo resultado, y se deshacen en un paso.
 

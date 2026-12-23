@@ -17,6 +17,8 @@ namespace
 constexpr int headerHeight = 56;
 constexpr int toolbarHeight = 46;
 constexpr int sideWidth = 300;
+constexpr int minWidth = 1240;
+constexpr int minHeight = 640; // the side panel needs it
 
 using Tool = ui::PianoRoll::Tool;
 constexpr std::array<std::pair<Tool, ui::icons::Icon>, 7> toolIcons{{
@@ -233,7 +235,7 @@ MelismaEditor::MelismaEditor (MelismaProcessor& p)
     { melismaProcessor.seek (melismaProcessor.sourceToOutputSeconds (seconds)); };
 
     setResizable (true, true);
-    setResizeLimits (1240, 560, 3200, 2000);
+    setResizeLimits (minWidth, minHeight, 3200, 2000);
     restoreSettings();
     showLowerTab (static_cast<bool> (melismaProcessor.editorSettings().getProperty ("voicesTab", false)));
     if (melismaProcessor.currentTake() != nullptr)
@@ -713,18 +715,25 @@ void MelismaEditor::saveMidi()
 void MelismaEditor::restoreSettings()
 {
     const auto& s = melismaProcessor.editorSettings();
-    setSize (s.getProperty ("width", 1400), s.getProperty ("height", 760));
     rootBox.setSelectedId (static_cast<int> (s.getProperty ("root", 0)) + 1, juce::dontSendNotification);
     scaleBox.setSelectedId (static_cast<int> (s.getProperty ("scale", static_cast<int> (music::ScaleType::chromatic)))
                                 + 1,
                             juce::dontSendNotification);
     referenceSlider.setValue (s.getProperty ("referenceHz", 440.0), juce::dontSendNotification);
     snapBox.setSelectedId (s.getProperty ("snap", 1), juce::sendNotificationSync);
+    const int width = std::max (minWidth, static_cast<int> (s.getProperty ("width", 1400)));
+    const int height = std::max (minHeight, static_cast<int> (s.getProperty ("height", 760)));
+    settingsRestored = true;
+    setSize (width, height);
     updateTuning();
 }
 
 void MelismaEditor::saveSettings()
 {
+    if (!settingsRestored)
+    {
+        return; // e.g. resized() while the window is being built
+    }
     auto& s = melismaProcessor.editorSettings();
     s.setProperty ("width", getWidth(), nullptr);
     s.setProperty ("height", getHeight(), nullptr);
