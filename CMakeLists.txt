@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(Melisma
-    VERSION 0.1.0
+    VERSION 0.1.1
     DESCRIPTION "Open-source note-based pitch & time editor"
     HOMEPAGE_URL "https://github.com/jonontheradio/melisma"
     LANGUAGES C CXX)
