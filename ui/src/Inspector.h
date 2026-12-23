@@ -44,6 +44,7 @@ private:
     editor::EditSnapshot dragSnapshot;
     bool dragging = false;
     bool updating = false;
+    bool compact = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Inspector)
 };

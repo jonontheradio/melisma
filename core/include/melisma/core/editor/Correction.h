@@ -33,8 +33,13 @@ struct QuantizeSettings
 /** Nearest grid line to a time of the take (seconds from its start). */
 double nearestGridSeconds (double seconds, const QuantizeSettings& settings);
 
-/** Moves the given notes' starts towards the grid, keeping their length.
-    Absolute like the pitch macro: it starts from where each note was sung,
-    so applying 50 % twice still gives 50 % (it replaces earlier time moves). */
+/** Moves the given notes' starts towards the grid without delaying anything
+    else. In a sung phrase several notes can want the same grid line, so the
+    longest notes go to the grid and the short ones around them (scoops,
+    ornaments) keep their place in between. Notes sung legato stay joined: they
+    are stretched or shortened to meet the next one; separate notes keep their
+    length. Notes that are not given stay where they are.
+    Absolute like the pitch macro: it starts from where each note was sung, so
+    applying 50 % twice still gives 50 % (it replaces earlier time edits). */
 EditCommand quantizeTiming (model::Take& take, const std::vector<model::NoteId>& ids, const QuantizeSettings& settings);
 } // namespace melisma::editor

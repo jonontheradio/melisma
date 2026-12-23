@@ -5,6 +5,7 @@
 #include <melisma/core/editor/Correction.h>
 #include <melisma/core/editor/Snapping.h>
 #include <melisma/core/synthesis/Renderer.h>
+#include <melisma/core/synthesis/TimeMap.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -221,4 +222,90 @@ TEST_CASE ("Quantize moves note starts to the grid, absolute and undoable", "[co
     editor::quantizeTiming (take, ids, s);
     editor::quantizeTiming (take, ids, s);
     CHECK (take.notes()[1].editedStartSeconds() == Approx ((1.13 + 1.2) / 2.0).margin (1e-9));
+}
+
+TEST_CASE ("Quantizing a legato phrase never delays the notes after it", "[core][editor][quantize]")
+{
+    // Joined notes of uneven length (as in real singing: a scoop, long notes, ornaments), then a rest.
+    model::Take take ({std::vector<float> (std::size_t{44100} * 9, 0.0f), 44100.0}, {});
+    std::vector<model::Note> notes;
+    double at = 0.31;
+    for (int phrase = 0; phrase < 4; ++phrase)
+    {
+        for (const double length : {0.05, 0.33, 0.07, 0.26, 0.41, 0.06, 0.05, 0.38})
+        {
+            model::Note n;
+            n.startSeconds = at;
+            n.endSeconds = at + length;
+            n.detectedMidi = 60.0;
+            notes.push_back (n);
+            at += length;
+        }
+        at += 0.43;
+    }
+    take.setNotes (notes);
+
+    for (const double grid : {1.0, 0.5, 0.25, 0.125})
+    {
+        for (const double amount : {1.0, 0.5})
+        {
+            INFO ("grid " << grid << " amount " << amount);
+            auto edited = take;
+            editor::QuantizeSettings s;
+            s.bpm = 116.0;
+            s.gridQuarters = grid;
+            s.amount = amount;
+            editor::quantizeTiming (edited, allIds (edited), s);
+            const auto map = synthesis::TimeMap::fromTake (edited);
+            const double halfGrid = 0.5 * grid * 60.0 / s.bpm;
+            int onGrid = 0;
+            for (const auto& n : edited.notes())
+            {
+                const double heard = map.sourceToOutput (n.startSeconds);
+                CHECK (std::abs (heard - n.editedStartSeconds()) < 1.0e-6); // nothing is pushed
+                CHECK (std::abs (heard - n.startSeconds) <= halfGrid + 1.0e-6);
+                onGrid += std::abs (heard - editor::nearestGridSeconds (n.startSeconds, s)) < 1.0e-6 ? 1 : 0;
+            }
+            if (amount > 0.99)
+            {
+                CHECK (onGrid >= 4); // at least the main note of each phrase
+            }
+            for (std::size_t i = 1; i < edited.notes().size(); ++i)
+            {
+                const auto& a = edited.notes()[i - 1];
+                const auto& b = edited.notes()[i];
+                if (b.startSeconds - a.endSeconds < 0.01)
+                {
+                    CHECK (std::abs (b.editedStartSeconds() - a.editedEndSeconds()) < 1.0e-6); // still joined
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE ("Quantizing some notes leaves the others in place", "[core][editor][quantize]")
+{
+    model::Take take ({std::vector<float> (std::size_t{44100} * 3, 0.0f), 44100.0}, {});
+    std::vector<model::Note> notes;
+    for (const double start : {0.1, 0.56, 1.13, 1.61})
+    {
+        model::Note n;
+        n.startSeconds = start;
+        n.endSeconds = start + 0.4;
+        n.detectedMidi = 60.0;
+        notes.push_back (n);
+    }
+    take.setNotes (notes);
+    const auto original = take.notes();
+    editor::QuantizeSettings s;
+    s.bpm = 120.0;
+    s.gridQuarters = 1.0;
+    editor::quantizeTiming (take, {original[1].id}, s);
+    CHECK (take.notes()[1].editedStartSeconds() == Approx (0.5).margin (1.0e-9));
+    for (const auto i : {std::size_t{0}, std::size_t{2}, std::size_t{3}})
+    {
+        CHECK (take.notes()[i] == original[i]);
+        CHECK (synthesis::TimeMap::fromTake (take).sourceToOutput (original[i].startSeconds)
+               == Approx (original[i].startSeconds).margin (1.0e-6));
+    }
 }

@@ -13,7 +13,7 @@ Primera versión pública de **Melisma**, un editor de voz por notas de código 
 - **macOS 11+** (Apple Silicon e Intel): `Melisma-<versión>-macOS.pkg`, con VST3, AU y app. Hay un `.zip` para instalar a mano.
 - **Windows 10/11** (64 bits): `Melisma-<versión>-Windows-Setup.exe`, con VST3 y app. Hay un `.zip` para instalar a mano.
 
-Si el instalador no está firmado: en macOS, clic derecho → Abrir; en Windows, *Más información → Ejecutar de todas formas*.
+Si el instalador no está firmado: en macOS, *Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente*; en Windows, *Más información → Ejecutar de todas formas*.
 
 Manual: [docs/MANUAL.md](https://github.com/jonontheradio/melisma/blob/main/docs/MANUAL.md).
 

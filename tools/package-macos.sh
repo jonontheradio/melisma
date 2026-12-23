@@ -5,7 +5,8 @@
 #
 # The installer has three components the user can choose from: VST3, AU and
 # the standalone app. Without credentials it is unsigned (macOS asks for
-# confirmation the first time: right-click > Open). Signing and notarization
+# confirmation the first time) and the bundles get an ad-hoc signature, which
+# hosts such as Ableton Live need to load them. Signing and notarization
 # run when these environment variables are set:
 #
 #   MELISMA_APP_IDENTITY        "Developer ID Application: Name (TEAMID)"
@@ -30,21 +31,31 @@ cp -R "$artefacts/VST3/Melisma.vst3" "$work/vst3/"
 cp -R "$artefacts/AU/Melisma.component" "$work/au/"
 cp -R "$artefacts/Standalone/Melisma.app" "$work/app/"
 
-# ---- Code signing (optional) ----
-if [ -n "${MELISMA_APP_IDENTITY:-}" ]; then
-    for bundle in "$work/vst3/Melisma.vst3" "$work/au/Melisma.component" "$work/app/Melisma.app"; do
+# ---- Code signing ----
+# Always sign again here: the build adds moduleinfo.json to the VST3 after signing
+# it, which breaks its seal, and Live refuses a bundle with a broken seal.
+bundles=("$work/vst3/Melisma.vst3" "$work/au/Melisma.component" "$work/app/Melisma.app")
+for bundle in "${bundles[@]}"; do
+    if [ -n "${MELISMA_APP_IDENTITY:-}" ]; then
         codesign --force --deep --options runtime --timestamp --sign "$MELISMA_APP_IDENTITY" "$bundle"
-        codesign --verify --strict "$bundle"
-    done
-fi
+    else
+        codesign --force --deep --sign - "$bundle"
+    fi
+    codesign --verify --strict --all-architectures "$bundle"
+done
 
 # ---- Component packages ----
-pkgbuild --root "$work/vst3" --install-location "/Library/Audio/Plug-Ins/VST3" \
-    --identifier io.github.jonontheradio.melisma.vst3 --version "$version" "$work/pkgs/vst3.pkg"
-pkgbuild --root "$work/au" --install-location "/Library/Audio/Plug-Ins/Components" \
-    --identifier io.github.jonontheradio.melisma.au --version "$version" "$work/pkgs/au.pkg"
-pkgbuild --root "$work/app" --install-location "/Applications" \
-    --identifier io.github.jonontheradio.melisma.app --version "$version" "$work/pkgs/app.pkg"
+# Bundles are marked as not relocatable: otherwise the Installer may update another
+# copy it finds on the disk (e.g. in a build folder) instead of the install location.
+make_component() { # <name> <install location>
+    pkgbuild --analyze --root "$work/$1" "$work/$1.plist"
+    plutil -replace 0.BundleIsRelocatable -bool NO "$work/$1.plist"
+    pkgbuild --root "$work/$1" --component-plist "$work/$1.plist" --install-location "$2" \
+        --identifier "io.github.jonontheradio.melisma.$1" --version "$version" "$work/pkgs/$1.pkg"
+}
+make_component vst3 "/Library/Audio/Plug-Ins/VST3"
+make_component au "/Library/Audio/Plug-Ins/Components"
+make_component app "/Applications"
 
 # ---- Product with a choice of components ----
 cat > "$work/distribution.xml" <<EOF
@@ -91,6 +102,18 @@ mkdir -p "$work/zip/Melisma-$version-macOS"
 cp -R "$work/vst3/Melisma.vst3" "$work/au/Melisma.component" "$work/app/Melisma.app" "$work/zip/Melisma-$version-macOS/"
 (cd "$work/zip" && ditto -c -k --keepParent "Melisma-$version-macOS" "Melisma-$version-macOS.zip")
 mv "$work/zip/Melisma-$version-macOS.zip" "$out_dir/"
+
+# ---- Check what users will actually get ----
+pkgutil --expand-full "$pkg" "$work/check"
+ditto -x -k "$out_dir/Melisma-$version-macOS.zip" "$work/check-zip"
+for bundle in "$work"/check/*/Payload/Melisma.* "$work/check-zip"/*/Melisma.*; do
+    codesign --verify --strict --all-architectures "$bundle"
+    echo "signature ok: ${bundle#"$work"/}"
+done
+if grep -A1 '<relocate>' "$work"/check/*/PackageInfo; then
+    echo "a component is relocatable" >&2
+    exit 1
+fi
 
 echo "Created:"
 ls -lh "$out_dir"

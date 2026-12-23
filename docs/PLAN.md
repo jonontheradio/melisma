@@ -111,7 +111,7 @@ melisma/
 | Corrección de deriva | 0 – 100 % | Aplana las desviaciones lentas dentro de la nota |
 | Conservar vibrato | sí | Excluye el vibrato de la corrección de deriva |
 | Tiempo de transición | 30 ms | Suavidad del paso de una nota a la siguiente |
-| Cuantizar tiempo | 0 – 100 %, rejilla 1/4 – 1/32 | Botón **Quantize**: lleva el inicio de cada nota hacia la rejilla de tempo del host, conservando su duración. Es absoluto (parte de cómo se cantó) y se puede deshacer |
+| Cuantizar tiempo | 0 – 100 %, rejilla 1/4 – 1/32 | Botón **Quantize**: lleva las notas hacia la rejilla de tempo del host sin retrasar a las demás. Las notas largas mandan, los adornos cortos se recolocan entre ellas y las notas ligadas siguen ligadas (se estiran o acortan lo justo). Es absoluto (parte de cómo se cantó) y se puede deshacer |
 
 ### Voces extra (dobles y armonías)
 | Opción | Por defecto | Qué hace |
