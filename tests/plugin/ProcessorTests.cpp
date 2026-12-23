@@ -725,7 +725,7 @@ TEST_CASE ("Plugin: every inspector control fits at the smallest window size", "
             juce::PNGImageFormat().writeImageToStream (editor->createComponentSnapshot (editor->getLocalBounds()),
                                                        stream);
         }
-        for (auto* child : editor->getChildren())
+        for (const auto* child : editor->getChildren())
         {
             const auto* inspector = dynamic_cast<const melisma::ui::Inspector*> (child);
             if (inspector == nullptr)
